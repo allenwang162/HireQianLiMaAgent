@@ -1,38 +1,61 @@
 # HireQianLiMaAgent
 
-Python-first personal job hunter. Initial foundation: secure local configuration and base resume intake.
+Python-first personal job hunter. Phase 1 foundation includes private resume intake, persistent career preferences, reviewed career evidence, answer bank and LangGraph-based local chat.
 
 ## Project documentation
 
-- [Living product requirements](docs/requirements.md) — scope, stable requirement IDs, acceptance criteria, current implementation status and revision history.
+- [Living product requirements](docs/requirements.md) — scope, stable requirement IDs, acceptance criteria, implementation status and revision history.
 - [Engineering harness](AGENTS.md) — repository-wide agent instructions, security, architecture and quality rules.
 - [Delivery roadmap](docs/roadmap.md) — implementation milestones.
+- [Phase 1 foundation](docs/phase1-foundation.md) — architecture, setup, tests and known limitations.
 - [Resume workflow](docs/resume-workflow.md) — base resume and tailoring design.
 
-## Desktop installation (planned)
+## Run locally (macOS development)
 
-HireQianLiMa will be a downloadable desktop application, starting with macOS and later Windows PC. The installer will supply the local Python runtime and required application/service dependencies, without requiring a separate developer toolchain. First-run setup will guide configuration and authorization of optional online services. No installer is published or verified yet; see [INS-001–011](docs/requirements.md#58-desktop-installation-and-local-launch-ins).
-
-## Local development
-
-Python 3.11+ is required for development. The target simplified command is `python -m hireqianlima` after initializing the development environment (INS-003); this entry point is planned, not implemented. Use the existing foundation launch steps below in the meantime.
+Python 3.11+ is required; 3.12 is recommended. From the cloned repository:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e .
-cp .env.example .env
+pip install -e '.[test]'
+test -f .env || cp .env.example .env
 chmod 600 .env
-uvicorn backend.main:app --host 127.0.0.1 --port 8000
+python -m hireqianlima
 ```
 
-Open http://127.0.0.1:8000 to upload a PDF or DOCX and activate it as the base resume. New uploads create independent versions; they do not overwrite old documents. The agent will use the active base version for job-specific tailoring once that workflow is implemented.
+Open http://127.0.0.1:8000. Stop the local service with Ctrl+C. Use `python -m hireqianlima --port 8001` if the default port is in use. The equivalent backend command is `uvicorn backend.main:app --host 127.0.0.1 --port 8000`.
+
+The default mode needs no model key, cloud account, Docker or external database. An embedded SQLite file inside the ignored private directory persists career data and recent chat. The existing immutable resume files remain separate. A configured PostgreSQL database is used instead of SQLite; there is no automatic fallback or data migration between them.
+
+The dashboard lets you upload a PDF/DOCX, edit job preferences, extract candidate text lines from the active resume, review/approve or correct career facts and answer-bank drafts, and chat. The agent cannot yet search jobs, tailor documents, fill applications or monitor email.
+
+## Optional PostgreSQL development
+
+Use a separately managed private PostgreSQL database or the optional `compose.yaml` if Docker is already installed for development. Add a strong local `HQM_POSTGRES_PASSWORD` to your ignored .env, then run:
+
+```bash
+docker compose up -d postgres
+```
+
+Set `DATABASE_URL` in .env to your PostgreSQL connection URL, for example the structure `postgresql://hireqianlima:<URL-encoded-password>@127.0.0.1:5432/hireqianlima` (replace the placeholder). Restart the agent using the same Python launch command. The PostgreSQL schema initializes on an empty database; incompatible schema versions fail closed. Data in the embedded database does not migrate automatically. Never connect the test suite to a personal or production database.
+
+Docker is optional for developers only; a future installed desktop release must provide its own required runtime/storage components.
+
+## Optional AI chat and LangSmith
+
+Offline mode is deterministic and reads the saved local profile; it is not a general LLM. For OpenAI chat explicitly configure `AI_PROVIDER=openai`, a supported `OPENAI_MODEL`, and your own `OPENAI_API_KEY` in .env. Model calls may incur fees; one bounded request per chat turn is attempted, without automatic retries or switching providers. The current message is sent to OpenAI when this mode is enabled. Only if you separately enable `AI_SHARE_PROFILE=true` does it send approved career context, and only `AI_SHARE_CHAT_HISTORY=true` sends recent conversation turns. Never enter secrets in chat.
+
+LangSmith is off by default. To opt in, configure `LANGSMITH_API_KEY` and `LANGSMITH_TRACING=true`. Phase 1 sends only the generated run identifier, mode, outcome and duration, with automatic graph/prompt tracing disabled; it never intentionally sends chat messages, resume text or career data in telemetry. The integration is mock-tested, not live-account verified.
+
+## Desktop installation (planned)
+
+A downloadable macOS installer comes first, followed by Windows PC. The future package supplies the local runtime and required application/service dependencies instead of requiring developer tools. Guided first-run setup will handle optional online credentials. No installer has been published or clean-Mac verified. The Python module launcher is implemented and Linux smoke-tested.
 
 ## Privacy
 
-The repository is public by design. Only source code, tests, docs, and placeholder configuration belong in Git. Real secrets are in a local ignored `.env`. All resume versions and metadata default to the ignored `.private/` directory; for stronger separation, set `PRIVATE_DATA_DIR` to a dedicated absolute path outside the repo. Never store real user profiles, email contents, application records, generated resumes, browser session state or database backups in tracked paths.
+The repository is public by design. Real secrets stay in the ignored .env or secure local storage. Resume versions, SQLite records and other sensitive data default to .private/; optionally set PRIVATE_DATA_DIR to a protected external path. PostgreSQL records also contain private data; secure the database and backups. Never commit real data, database dumps, screenshots or raw traces. Local disk permissions are not encryption.
 
-The local UI is intended for a single trusted user on loopback only. Do not expose it over your LAN or the internet before implementing authenticated access, HTTPS, request-body limits and malware scanning. Basic file format checks are not malware scanning. Keep tracing off until payload redaction and consent are configured. File permissions restrict local access but do not encrypt data at rest; use OS disk encryption and encrypted backups. Git ignore does not protect previously tracked files or prevent forced adds. Review `git diff --cached` before every commit and rotate any exposed secret.
+Single-user development is loopback-only; do not expose the API to a LAN or internet. Broader exposure requires authentication, HTTPS, request limits, malware scanning and other hardening. Basic file validation and text extraction are not malware scanning. Review staged changes before committing and rotate exposed secrets.
 
 ## Tests
 
@@ -40,3 +63,5 @@ The local UI is intended for a single trusted user on loopback only. Do not expo
 pip install -e '.[test]'
 python -m unittest discover -s tests -v
 ```
+
+The PostgreSQL round-trip test is skipped by default. To run it, set `HQM_TEST_DATABASE_URL` to a disposable, synthetic-only PostgreSQL database named exactly `hqm_phase1_test`. All other tests require no external services or real credentials.
