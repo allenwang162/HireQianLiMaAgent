@@ -9,9 +9,13 @@ Python-first personal job hunter. Initial foundation: secure local configuration
 - [Delivery roadmap](docs/roadmap.md) — implementation milestones.
 - [Resume workflow](docs/resume-workflow.md) — base resume and tailoring design.
 
+## Desktop installation (planned)
+
+HireQianLiMa will be a downloadable desktop application, starting with macOS and later Windows PC. The installer will supply the local Python runtime and required application/service dependencies, without requiring a separate developer toolchain. First-run setup will guide configuration and authorization of optional online services. No installer is published or verified yet; see [INS-001–011](docs/requirements.md#58-desktop-installation-and-local-launch-ins).
+
 ## Local development
 
-Python 3.11+ is required.
+Python 3.11+ is required for development. The target simplified command is `python -m hireqianlima` after initializing the development environment (INS-003); this entry point is planned, not implemented. Use the existing foundation launch steps below in the meantime.
 
 ```bash
 python3 -m venv .venv
