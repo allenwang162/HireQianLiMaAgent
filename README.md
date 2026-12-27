@@ -2,6 +2,13 @@
 
 Python-first personal job hunter. Initial foundation: secure local configuration and base resume intake.
 
+## Project documentation
+
+- [Living product requirements](docs/requirements.md) — scope, stable requirement IDs, acceptance criteria, current implementation status and revision history.
+- [Engineering harness](AGENTS.md) — repository-wide agent instructions, security, architecture and quality rules.
+- [Delivery roadmap](docs/roadmap.md) — implementation milestones.
+- [Resume workflow](docs/resume-workflow.md) — base resume and tailoring design.
+
 ## Local development
 
 Python 3.11+ is required.
