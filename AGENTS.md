@@ -7,11 +7,12 @@
 ## 1. How to use this document
 
 - Read this file at the start of every task. Read any more specific AGENTS.md in the directories you change.
-- Read README.md, docs/resume-workflow.md, and docs/roadmap.md before implementation. Inspect the actual source, configuration, tests, and Git status; do not assume roadmap items already exist.
+- Read README.md, [docs/requirements.md](docs/requirements.md), docs/resume-workflow.md, and docs/roadmap.md before implementation. Inspect the actual source, configuration, tests, and Git status; do not assume roadmap items already exist.
 - This file defines durable engineering expectations. Detailed implementation designs belong in docs/; runtime system prompts and tool policies belong in versioned application configuration and code.
 - Follow the project owner's explicit task and existing contracts. If requirements conflict, ask before weakening a security, privacy, or submission invariant.
 - Make the smallest coherent change that advances the task. Preserve unrelated changes. Do not expand scope, introduce infrastructure, or modify external accounts without authorization.
 - Update this file when a durable project-wide decision changes; update the roadmap as milestones actually become verified.
+- **Living requirements:** docs/requirements.md is the canonical product and software requirements baseline. Every owner-requested new or changed behavior must be captured with stable requirement IDs, revised acceptance criteria, implementation status, revision/date, and an append-only change-log entry. Follow its change-management procedure. Record ambiguous or consequential decisions as open proposals until confirmed; keep verified status tied to actual acceptance evidence. Update the affected tests, designs and roadmap, and reference requirement IDs in implementation and handoff. Do not let chat or a separate specification become a conflicting source of truth.
 
 ## 2. Mission and product boundaries
 
@@ -159,11 +160,11 @@ This repository is public. Code and generic documentation are public; the owner'
 
 ## 11. Coding-agent working protocol
 
-1. Orient: read the repository rules, roadmap, existing code/tests, and Git status. Identify the current implementation versus the requested target.
+1. Orient: read the repository rules, living requirements, roadmap, existing code/tests, and Git status. Identify the current implementation versus the requested target and affected requirement IDs.
 2. Plan: identify the smallest vertical slice, data contracts, failure modes, privacy impact, and tests.
 3. Implement: preserve code style and module boundaries; use typed interfaces, explicit errors, configuration and migrations as needed.
 4. Verify: run relevant tests, then the documented regression suite. Use synthetic data only. Check the staged diff for private data and unrelated changes.
-5. Document: update README/configuration examples if setup changes, relevant architecture/workflow docs if contracts change, and roadmap when a milestone is verified.
+5. Document: maintain the living requirements per its change-management procedure; update README/configuration examples if setup changes, relevant architecture/workflow docs if contracts change, and roadmap when a milestone is verified.
 6. Handoff: summarize what changed, tests actually run, unresolved issues, decisions or assumptions, and the next logical task. Do not represent planned items as complete.
 
 Current baseline commands (verify against README and dependency configuration before use):
