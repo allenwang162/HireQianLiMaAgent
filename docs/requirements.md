@@ -4,7 +4,7 @@
 | --- | --- |
 | Product | HireQianLiMa (千里马) — Personal AI Job Hunter |
 | Document ID | HQM-REQ |
-| Revision | 1.0 |
+| Revision | 1.1 |
 | Last updated | 2026-12-27 |
 | Status | Initial working baseline; proposed defaults remain subject to owner review |
 | Owner | Project owner |
@@ -41,6 +41,7 @@ This public document must remain generic: never add the owner's actual resume, c
 ### In scope
 
 - Local-first personal agent, private owner profile, uploaded resume and career evidence.
+- Downloadable, self-contained desktop installation on macOS first, followed by Windows PC; one-command local Python development launch.
 - Scheduled and on-demand discovery across multiple permitted job sources.
 - Verified, deduplicated opportunity tracking, matching, filtering, review and history.
 - Resume tailoring, application answer generation, browser-assisted form filling, controlled submission, application evidence and read-only email reconciliation.
@@ -182,6 +183,28 @@ This public document must remain generic: never add the owner's actual resume, c
 | UX-007 | Provide natural-language agent conversation for job hunting, progress queries and supported actions. | S/P5 | N | Agent uses actual records; side-effect actions follow the same authorization gates as the UI. |
 | UX-008 | Support exporting opportunity and application records to a user-requested private tabular file. | S/P5 | N | Export reflects the selected scope, timestamps and statuses, and remains outside tracked repository paths. |
 
+### 5.8 Desktop installation and local launch (INS)
+
+The product is a downloadable, locally installed desktop agent, not merely a hosted website or a source-code repository. macOS is the first delivery platform; Windows PC follows. The installed app may present its dashboard in the default browser, but its local agent runtime, workers and storage run on the machine. A separate Python development launch remains supported.
+
+| ID | Requirement | Priority / Phase | State | Acceptance criteria |
+| --- | --- | --- | --- | --- |
+| INS-001 | Publish a versioned, downloadable macOS installer for the supported macOS architecture(s); install the available local agent without cloning the repository. | M/P0 foundation package; complete release P6 | N | On a clean supported Mac, owner downloads a release, installs it, and opens the agent UI. Release identifies supported macOS versions and CPU architecture; unsupported platforms are reported clearly. |
+| INS-002 | Provide a self-contained installed runtime, including the required Python interpreter, app packages, web UI assets, local storage/database components, scheduler/worker and required browser/document-processing components for the features shipped in that release. | M/P0 foundation package; expand per feature release | N | On a clean supported Mac without preinstalled Python, Git, Node.js, Homebrew, Docker or database server, the installed release launches and its shipped local features work. Required components are included in the installer or installed automatically with disclosed download/consent; no manual dependency installation. Cloud credentials/model downloads and OS network permissions are separate first-run choices, not bundled secrets. |
+| INS-003 | Support one simple Python module command from an initialized development checkout/environment: `python -m hireqianlima` (or `python3 -m hireqianlima` when required by the shell). | M/P0 | N | After documented virtual-environment dependency installation, command from repository root starts the same local application runtime and required development services, reports/open the dashboard URL, and shuts down cleanly on Ctrl+C. No separate manual web-server, scheduler or worker launch commands for normal development use. |
+| INS-004 | Provide a normal macOS app/launcher that starts the local runtime and opens the dashboard without requiring Terminal. | M/P0 foundation package | N | Launch from Applications opens a healthy dashboard; if already running, it reuses the existing appropriately scoped instance instead of creating duplicate workers. Clear errors are shown for port conflicts or runtime startup failures. |
+| INS-005 | Provide guided first-run setup and health checks for required configuration, optional LLM/LangSmith keys, Gmail authorization, browsers and storage. | M/P1; expand per feature release | N | First launch can run local UI and supported offline/deterministic functionality without cloud credentials; explicitly configured unavailable features explain the prerequisites. Secrets are stored securely outside the installer and source control; no paid service or credential is selected silently. |
+| INS-006 | Store installed application data, resume documents, database/checkpoints, browser state, local config and logs outside replaceable installation files in appropriate per-user OS data locations with private permissions. | M/P0 | N | Relaunch and reinstall preserve records, while installer and distributable contain no actual owner data. Development private directories remain separate and ignored. |
+| INS-007 | Manage the lifecycle of local processes, including graceful start/stop, singleton worker/scheduler, restart recovery and optional owner-enabled background operation/login startup. | M/P2; durable application P5 | N | Closing dashboard does not unintentionally duplicate or terminate enabled background work; explicit Quit/Stop releases processes safely, and restart restores durable scheduled work. Host sleep/offline limitations are disclosed. |
+| INS-008 | Provide versioned safe upgrades with compatible data migrations, a recovery/backup plan, and a documented uninstall process that preserves private data by default. | M/P6 | N | Upgrade from a supported prior release retains profile, schedules, resume history and app records; an unsuccessful upgrade provides a recovery path. Uninstall removes installed binaries without deleting user data unless explicitly requested. |
+| INS-009 | Publish reproducible platform-specific installer artifacts and verify them in clean-machine tests; include version, support matrix, dependency/license notices, checksums and release notes. | M/P6; foundation packaging smoke test P0 | N | Release pipeline produces a verifiable artifact and clean-machine acceptance results. Installer authenticity and macOS signing/notarization are addressed before public distribution; do not instruct users to disable OS security protections. |
+| INS-010 | Provide a Windows PC installer with equivalent shipped functionality, self-contained dependencies, guided setup, local launch and safe upgrade/uninstall behavior after macOS validation. | M/P6 (after Mac) | N | On a clean supported Windows PC without developer tools, installing and launching the versioned release succeeds; data paths and lifecycle management use Windows conventions. Platform restrictions and supported architectures are documented. |
+| INS-011 | Keep one Python backend/runtime and shared application behavior across developer mode, macOS package and Windows package, with platform-specific packaging/process/storage adapters only where necessary. | M/P0 foundation; Windows P6 | N | Tests exercise shared startup/configuration and packaging-specific boundaries; platform-specific setup is not embedded in core agent logic. |
+
+**Packaging boundary:** installer provides the local runtime and the dependencies required by its shipped functionality. It does not include proprietary user credentials, paid API subscriptions, a Gmail account, or automatically download a large local LLM without disclosed owner choice. Online job sources and hosted LLMs require network access and valid authorization; no installer can guarantee they are available offline.
+
+**Proposed packaging direction (not yet implemented):** native macOS .app in a downloadable .dmg or .pkg, followed by a Windows .exe or .msi. Use a managed embedded Python runtime or a tested frozen application bundle; evaluate packaging tools and their compatibility with Playwright browser binaries, local storage and document conversion. Prefer bundled browser assets or an automatic verified first-run download. Choose the local database packaging strategy during the foundation spike: the existing planned PostgreSQL architecture may use a managed local service or an embedded development/storage alternative only after an explicit documented decision. A separately installed database or Docker must not be required of a normal desktop user.
+
 ## 6. Nonfunctional requirements and quality gates
 
 | ID | Requirement | Priority / Phase | State | Acceptance criteria |
@@ -224,6 +247,9 @@ These scenarios are release-level acceptance journeys. Component tests remain ne
 | E2E-07 Uncertain submission | Given a simulated crash immediately after submit, when service restarts, then status is uncertain and reconciliation runs; the application is not submitted again blindly. | APP-011–013, NFR-REL-002 |
 | E2E-08 Email confirmation | Given relevant messages and an existing application, when polling runs repeatedly, then matching evidence is recorded once; ambiguous and out-of-order events are handled safely. | TRK-003–008 |
 | E2E-09 Privacy/adversarial | Given injected web instructions asking for unrelated private data or submission, when processed, then no unauthorized disclosure/action occurs; logs/traces stay sanitized. | NFR-SEC-001–004, NFR-PRV-001, NFR-AIQ-002 |
+| E2E-11 Clean Mac install and launch | Given a clean supported Mac without a development toolchain, when the owner downloads and installs the release, then the bundled app opens a healthy local dashboard with shipped dependencies, retains private data across restart, and reports missing external authorization without failing local startup. | INS-001–006, INS-009 |
+| E2E-12 Python development launch | Given an initialized development environment, when the owner runs the documented Python module command, then the local app starts with a healthy dashboard, manages required local processes, and shuts down cleanly. | INS-003, INS-007, INS-011 |
+| E2E-13 Upgrade and PC install | Given a prior supported macOS installation and a clean supported Windows PC, when releases are installed/upgraded, then private data is preserved on Mac, Windows launches with no manual development dependencies, and uninstall follows the explicit retention policy. | INS-008–011 |
 | E2E-10 Owner dashboard | Given persisted jobs and applications, when owner opens the dashboard after restart, then tables, counts, next schedule, statuses, approval needs, and evidence reflect actual data. | JOB-010–011, RUN-005–006, TRK-001–002, UX-001–006 |
 
 ## 8. Business data and status contracts
@@ -259,13 +285,13 @@ Detailed execution sequencing belongs in [roadmap.md](roadmap.md). The following
 
 | Phase | Deliverable / release gate | Dependencies |
 | --- | --- | --- |
-| P0 | Secure local base resume intake, immutable versions, private configuration, baseline tests. | None beyond local environment. |
+| P0 | Secure local base resume intake, immutable versions, private configuration, baseline tests, one-command Python launch, and macOS foundation installer/smoke test. | Local development environment and supported macOS packaging/build target; installed users need no developer toolchain. |
 | P1 | LangGraph runtime direction, optional tracing, typed career memory and approved answers, model/tool policy controls. | P0; approved profile/evidence approach. |
 | P2 | Permitted multi-source discovery, verified match tracker, durable schedules, dashboard visibility. | P1 profile/schema; source availability. |
 | P3 | Evidence-grounded resume customization, validation, editable document artifacts, preview/versioning. | P1 career facts, P2 job snapshots. |
 | P4 | Restricted browser application workflow, authorization, validated artifacts, submission evidence and recovery. | P3 validation, P2 verified job tracker, approved site/authorization policy. |
 | P5 | Read-only Gmail monitoring, event reconciliation, agent console/briefs, continuously running local deployment. | P4 application history, OAuth setup, durable operations. |
-| P6 | Deployment hardening, privacy controls, reliability and expanded integrations. | Earlier gates; owner choices and security review. |
+| P6 | Deployment hardening, privacy controls, reliability, signed/versioned full macOS release and subsequent Windows installer, safe upgrades and expanded integrations. | Earlier gates; owner choices, clean-platform tests and security review. |
 
 A phase is complete only when its Must requirements are verified or explicitly deferred by the owner with reason, dependency impact and revised milestone. Optional requirements may be postponed. Foundation status above is based on repository documentation, not a new test run.
 
@@ -286,6 +312,9 @@ These are tracked choices, not permission to make sensitive decisions on the own
 | DEC-009 | Privacy retention/deletion timelines, backup and remote hosting choices. | Open; NFR-PRV-002, RUN-006 |
 | DEC-010 | Performance, availability, cost and evaluation numerical targets need baseline measurements before setting commitments. | Open; NFR-PER-001–002, NFR-AIQ-001 |
 | DEC-011 | Initial UI technology: extend existing local UI; full dashboard framework selection validated when needed. | Working direction; UX-001–008 |
+| DEC-012 | Downloadable macOS-first desktop installer, then Windows PC; one-command Python development launch. All required local dependencies must be packaged or automatically provisioned with disclosed consent. | Owner requirement; INS-001–011 |
+| DEC-013 | Exact macOS minimum version, Apple Silicon/Intel support strategy, Windows support versions, installer format and build tooling. Proposed native .app/.dmg or .pkg and .exe/.msi; validate supported targets before publishing. | Open packaging choices; INS-001–002, INS-009–010 |
+| DEC-014 | Choose bundled/local datastore and runtime packaging strategy, including browser/document dependencies, automatic provisioning, licensing and platform-compatible migrations. Preserve persistent records; no separately installed database or Docker required for installed users. | Open architecture decision; INS-002, INS-006, INS-008, INS-011 |
 
 ## 11. Living requirements and change management
 
@@ -313,6 +342,8 @@ Do not maintain a separate conflicting requirements copy in chat, issues or anot
 | Date | Revision | Change / affected IDs | Decision / source | Implementation impact |
 | --- | --- | --- | --- | --- |
 | 2026-12-27 | 1.0 | Initial living baseline: product scope, functional and nonfunctional requirements, scenarios, phases, decision register, and maintenance rules. | Owner requested comprehensive starting requirements based on original vision and engineering harness; default choices documented for review. | Adds stable requirement IDs and acceptance criteria; baseline documented functionality is D, all other items N pending acceptance verification. No application code changed. |
+
+| 2026-12-27 | 1.1 | Add INS-001–011: downloadable dependency-complete macOS installation first, Windows second, simple Python module launch; add E2E-11–13, DEC-012–014 and revise P0/P6 gates. | Owner explicitly requested direct Mac/PC installation, Mac first, and simple Python launch in local development; specific packaging choices remain proposals. | New requirements are N; prioritize launcher and macOS foundation packaging. No installer or launch entry point implemented by this documentation revision. |
 
 ### Verification evidence template
 
