@@ -4,7 +4,7 @@
 | --- | --- |
 | Product | HireQianLiMa (千里马) — Personal AI Job Hunter |
 | Document ID | HQM-REQ |
-| Revision | 1.1.1 |
+| Revision | 1.2 |
 | Last updated | 2026-12-27 |
 | Status | Initial working baseline; proposed defaults remain subject to owner review |
 | Owner | Project owner |
@@ -23,7 +23,7 @@ This public document must remain generic: never add the owner's actual resume, c
 
 **Vision:** A persistent, personalized AI agent that continuously discovers and evaluates suitable employment opportunities, prepares high-quality factual applications, performs authorized repetitive browser tasks, and maintains a complete application history with minimal manual effort.
 
-**Primary user:** an individual job seeker who owns and controls the agent. The first deployment targets one trusted owner, not a multi-tenant recruitment platform.
+**Primary user:** an individual job seeker who owns and controls the agent. The product is a single-owner personal desktop agent; each installation uses its own private local SQLite database. Multi-user accounts, tenant infrastructure and shared database services are not product requirements.
 
 **Objectives**
 
@@ -203,7 +203,7 @@ The product is a downloadable, locally installed desktop agent, not merely a hos
 
 **Packaging boundary:** installer provides the local runtime and the dependencies required by its shipped functionality. It does not include proprietary user credentials, paid API subscriptions, a Gmail account, or automatically download a large local LLM without disclosed owner choice. Online job sources and hosted LLMs require network access and valid authorization; no installer can guarantee they are available offline.
 
-**Proposed packaging direction (not yet implemented):** native macOS .app in a downloadable .dmg or .pkg, followed by a Windows .exe or .msi. Use a managed embedded Python runtime or a tested frozen application bundle; evaluate packaging tools and their compatibility with Playwright browser binaries, local storage and document conversion. Prefer bundled browser assets or an automatic verified first-run download. Choose the local database packaging strategy during the foundation spike: the existing planned PostgreSQL architecture may use a managed local service or an embedded development/storage alternative only after an explicit documented decision. A separately installed database or Docker must not be required of a normal desktop user.
+**Proposed packaging direction (not yet implemented):** native macOS .app in a downloadable .dmg or .pkg, followed by a Windows .exe or .msi. Use a managed embedded Python runtime or a tested frozen application bundle; evaluate packaging tools and their compatibility with Playwright browser binaries, local storage and document conversion. Prefer bundled browser assets or an automatic verified first-run download. Owner decision (DEC-014): use embedded SQLite as the primary datastore in development and installed desktop releases. Include SQLite via the packaged Python runtime; no separate database service, Docker or server-side vector database is required. The previously implemented PostgreSQL adapter is optional legacy compatibility only and not part of standard installation. Never silently switch or delete data in an explicitly configured existing datastore.
 
 ## 6. Nonfunctional requirements and quality gates
 
@@ -220,6 +220,7 @@ The product is a downloadable, locally installed desktop agent, not merely a hos
 | NFR-REL-001 | Persist jobs, profiles, application events and scheduled/agent executions as appropriate to phase; use atomic updates. | M/P2; application P4 | N | Restart/crash tests retain committed data and prevent duplicate records or side effects. |
 | NFR-REL-002 | Implement idempotency, bounded retries, backoff, timeouts, cancellation and safe side-effect reconciliation. | M/P4 | N | Fault injection after submit demonstrates no blind replay or false success. |
 | NFR-REL-003 | Handle source and provider failures with partial progress and transparent error states. | M/P2 | N | Synthetic source outage or LLM failure produces a recoverable run and retains prior verified results. |
+| NFR-REL-004 | Use embedded SQLite as the primary durable datastore for each single-owner install, with SQLite-compatible transactions, versioned migrations, backups and bounded concurrent writes. No external database service is needed for normal installation or development. | M/P0; extend through P6 | I | Standard install has no PostgreSQL driver/server requirement; local preferences and career evidence persist across restarts. Future jobs, application records, checkpoints and schedules must persist to the same local datastore or a documented private SQLite checkpoint store; upgrade and safe backup/restore are verified before distribution. |
 | NFR-PER-001 | Execute discovery and application preparation asynchronously; avoid blocking the UI. | M/P2 | N | Dashboard remains usable while a simulated slow background task executes and shows progress. |
 | NFR-PER-002 | Support configurable source pagination, rate limits, concurrency, model budgets, and maximum run duration. | M/P2 | N | Budget or time exhaustion yields retained partial work and clear diagnostics rather than uncontrolled retries. |
 | NFR-OBS-001 | Record correlation IDs, execution duration, source outcomes, token/cost estimates where available, and sanitized failure reasons. | M/P2 | N | Run summary reconciles with component events; logs omit raw private inputs and credentials. |
@@ -314,7 +315,7 @@ These are tracked choices, not permission to make sensitive decisions on the own
 | DEC-011 | Initial UI technology: extend existing local UI; full dashboard framework selection validated when needed. | Working direction; UX-001–008 |
 | DEC-012 | Downloadable macOS-first desktop installer, then Windows PC; one-command Python development launch. All required local dependencies must be packaged or automatically provisioned with disclosed consent. | Owner requirement; INS-001–011 |
 | DEC-013 | Exact macOS minimum version, Apple Silicon/Intel support strategy, Windows support versions, installer format and build tooling. Proposed native .app/.dmg or .pkg and .exe/.msi; validate supported targets before publishing. | Open packaging choices; INS-001–002, INS-009–010 |
-| DEC-014 | Choose bundled/local datastore and runtime packaging strategy, including browser/document dependencies, automatic provisioning, licensing and platform-compatible migrations. Preserve persistent records; no separately installed database or Docker required for installed users. | Open architecture decision; INS-002, INS-006, INS-008, INS-011 |
+| DEC-014 | Embedded SQLite is the primary datastore for the single-owner desktop product. Keep PostgreSQL only as optional backward compatibility; no separate database, Docker or pgvector needed for standard install. Runtime/browser/document packaging, migration and backup implementation remain to be validated. | Owner decision (2026-12-27); INS-002, INS-006, INS-008, INS-011, NFR-REL-004 |
 
 ## 11. Living requirements and change management
 
@@ -346,6 +347,8 @@ Do not maintain a separate conflicting requirements copy in chat, issues or anot
 | 2026-12-27 | 1.1 | Add INS-001–011: downloadable dependency-complete macOS installation first, Windows second, simple Python module launch; add E2E-11–13, DEC-012–014 and revise P0/P6 gates. | Owner explicitly requested direct Mac/PC installation, Mac first, and simple Python launch in local development; specific packaging choices remain proposals. | New requirements are N; prioritize launcher and macOS foundation packaging. No installer or launch entry point implemented by this documentation revision. |
 
 | 2026-12-27 | 1.1.1 | Implementation-status update for RES-001, RES-002, PRO-002, PRO-003, PRO-001, PRO-004, PRO-005, INS-003, UX-007, NFR-PRV-001, NFR-OBS-002, NFR-AIQ-002, NFR-MNT-001, NFR-TST-002, NFR-COST-001. | Phase 1 owner implementation request; local foundation acceptance evidence in [phase1-foundation.md](phase1-foundation.md). | Verified resume intake/versioning and owner-reviewed fact provenance/extraction; partial chat/preferences/answers, provider/trace contracts, one-command Linux launch and persistence. No live cloud calls or Mac installer verification. |
+
+| 2026-12-27 | 1.2 | Adopt SQLite as primary single-owner datastore (DEC-014); add NFR-REL-004 and clarify INS-002 packaging. | Owner decided embedded SQLite is sufficient for a personal agent used by one owner. | Standard installation no longer requires PostgreSQL driver. Preserve legacy optional connection support and current local data; clean standard install verified without psycopg (14 tests passed, 1 legacy test skipped). Future job/agent persistence and backup/upgrade validation remain pending. |
 
 ### Verification evidence template
 

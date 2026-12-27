@@ -33,7 +33,7 @@ Success means relevant verified opportunities, accurate applications, reduced ma
 
 ### Existing foundation
 
-The foundation includes a Python 3.11+ FastAPI application with local PDF/DOCX base-resume upload and immutable versions; typed career preferences, owner-reviewed evidence/answer records, LangGraph read-only chat and a Python module launcher. SQLite is the embedded development default; PostgreSQL is explicitly configurable, with no silent fallback. LangSmith metadata tracing is opt-in; live provider and macOS installer validation remain pending. Check the latest source and roadmap for changes. Do not claim that proposed integrations already work.
+The foundation includes a Python 3.11+ FastAPI application with local PDF/DOCX base-resume upload and immutable versions; typed career preferences, owner-reviewed evidence/answer records, LangGraph read-only chat and a Python module launcher. SQLite is the primary datastore for development and installed single-owner desktop releases; the former optional PostgreSQL path is retained only for backward compatibility, with no automatic fallback or migration. LangSmith metadata tracing is opt-in; live provider and macOS installer validation remain pending. Check the latest source and roadmap for changes. Do not claim that proposed integrations already work.
 
 ### Target stack (introduce incrementally)
 
@@ -44,7 +44,7 @@ The foundation includes a Python 3.11+ FastAPI application with local PDF/DOCX b
 | Agent reasoning and tools | LangChain; provider-agnostic LLM boundary |
 | Stateful orchestration | LangGraph; persistent checkpoints and human interrupts |
 | Observability and evaluation | LangSmith, opt-in with redacted payloads and explicit consent |
-| Durable storage | PostgreSQL, SQLAlchemy, Alembic; pgvector only when justified |
+| Durable storage | Embedded SQLite, SQLAlchemy, versioned migrations (Alembic if needed); no separate database/vector server |
 | Scheduling and work execution | APScheduler plus persistent worker/queue; consider Temporal later if needed |
 | Browser interaction | Python Playwright, with restricted structured AI decisions |
 | Job sources | Adapter-based ATS APIs, authorized feeds, job alert emails |
@@ -70,7 +70,7 @@ Prefer the existing stack over unnecessary substitutions. Add dependencies only 
 - Use Pydantic or equivalent typed schemas at boundaries; validate model output before taking action.
 - Keep provider APIs, browser sites, email APIs, and LLMs behind replaceable interfaces. Avoid leaking provider-specific behavior into domain logic.
 - Keep API routes and UI thin; business logic belongs in services and workflows. Centralize configuration and policies.
-- PostgreSQL is the planned business source of truth. LangGraph checkpoints record execution progress; LangSmith is observability, not application storage.
+- SQLite is the business source of truth for the personal, single-owner agent. Keep the file local, in the protected per-user private data directory; use transactions, bounded write concurrency and SQLite-compatible migrations. Use durable SQLite-backed LangGraph checkpoints when long-running workflows are added; LangSmith is observability, not application storage. Do not introduce a separate database server, pgvector or multi-tenant datastore into the standard installation. The previously tested PostgreSQL adapter is optional legacy compatibility only; never silently switch a configured datastore or discard existing data.
 - Keep modules aligned with agents/, workflows/, tools/ (job boards, browser, email, documents), memory/, services/, guardrails/, evaluations/, database/, schemas/, and api/ as the codebase grows. Do not create empty scaffolding solely to match this target layout.
 
 ## 4. Runtime agent responsibilities

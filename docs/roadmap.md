@@ -11,7 +11,7 @@ The [living product requirements](requirements.md) specify the canonical expecte
 ## Phase 1 implementation progress
 
 - Implemented Python module launcher, typed career preferences, reviewed resume candidate facts, revisioned answer bank, LangGraph read-only chat, optional OpenAI adapter and metadata-only LangSmith opt-in.
-- SQLAlchemy supports private embedded SQLite development and explicit PostgreSQL (round-trip verified on PostgreSQL 16.2).
+- SQLite is the chosen primary private embedded datastore for development and installed desktop releases. SQLAlchemy retains the previously tested PostgreSQL 16.2 adapter only as an optional legacy compatibility extra. Standard install needs no separate database.
 - Fresh Python installation and synthetic API/HTTP tests verified; see [Phase 1 foundation evidence](phase1-foundation.md). Remaining: validate Mac launch/packaging and live integrations if owner enables them, future migrations, downstream matching/answer applicability, usage accounting and long-running workflow checkpoints.
 
 ## Next milestones
@@ -26,6 +26,6 @@ The [living product requirements](requirements.md) specify the canonical expecte
 6. Authentication, PII-safe tracing, encrypted storage and backups, malware scanning, evaluation, testing, complete versioned macOS installer and safe upgrades, then Windows PC installer. Validate platform compatibility and clean-machine installation; cloud deployment remains optional.
 
 ## Proposed stack
-Python, FastAPI, LangChain/LangGraph, LangSmith, PostgreSQL, SQLAlchemy/Alembic, Pydantic, optional pgvector, APScheduler with persistent workers, Playwright, Gmail API, python-docx/PyMuPDF/LibreOffice and React/TypeScript for the full dashboard.
+Python, FastAPI, LangChain/LangGraph, LangSmith, embedded SQLite, SQLAlchemy/versioned migrations, Pydantic, APScheduler with persistent workers, Playwright, Gmail API, python-docx/PyMuPDF/LibreOffice and React/TypeScript for the full dashboard.
 
-Decisions remain subject to testing and user review. No real resumes, secrets or personal data belong in this public repository.
+SQLite is the owner-approved default; future checkpoints, job records and agent schedules must be designed for the local single-owner database. Consider SQLite-native search or local retrieval only when needed; no pgvector or external database service is required. Other decisions remain subject to testing and user review. No real resumes, secrets or personal data belong in this public repository.

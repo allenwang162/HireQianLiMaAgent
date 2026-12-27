@@ -1,4 +1,4 @@
-"""SQLAlchemy storage: private embedded development DB or explicit PostgreSQL.
+"""SQLAlchemy storage: primary private embedded SQLite; optional legacy PostgreSQL.
 
 Schema v1 is non-destructive bootstrap; future schema changes require migrations.
 """

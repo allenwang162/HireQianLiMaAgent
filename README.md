@@ -25,21 +25,15 @@ python -m hireqianlima
 
 Open http://127.0.0.1:8000. Stop the local service with Ctrl+C. Use `python -m hireqianlima --port 8001` if the default port is in use. The equivalent backend command is `uvicorn backend.main:app --host 127.0.0.1 --port 8000`.
 
-The default mode needs no model key, cloud account, Docker or external database. An embedded SQLite file inside the ignored private directory persists career data and recent chat. The existing immutable resume files remain separate. A configured PostgreSQL database is used instead of SQLite; there is no automatic fallback or data migration between them.
+The default mode needs no model key, cloud account, Docker or external database. SQLite is the primary database for this single-owner application in development and desktop distribution. The private `career.sqlite3` file persists career data and chat; immutable resume files remain separate. No database installation or Docker is required. Leave `DATABASE_URL` unset or blank for normal SQLite use.
 
 The dashboard lets you upload a PDF/DOCX, edit job preferences, extract candidate text lines from the active resume, review/approve or correct career facts and answer-bank drafts, and chat. The agent cannot yet search jobs, tailor documents, fill applications or monitor email.
 
-## Optional PostgreSQL development
+## Storage and compatibility
 
-Use a separately managed private PostgreSQL database or the optional `compose.yaml` if Docker is already installed for development. Add a strong local `HQM_POSTGRES_PASSWORD` to your ignored .env, then run:
+By default, the database resides at `.private/career.sqlite3` (or `PRIVATE_DATA_DIR/career.sqlite3` when configured). Back up the private data directory with the application stopped, protect the backup and keep it outside Git. A new Mac will need a separately authorized transfer of this directory to carry over local state; Git does not transfer it.
 
-```bash
-docker compose up -d postgres
-```
-
-Set `DATABASE_URL` in .env to your PostgreSQL connection URL, for example the structure `postgresql://hireqianlima:<URL-encoded-password>@127.0.0.1:5432/hireqianlima` (replace the placeholder). Restart the agent using the same Python launch command. The PostgreSQL schema initializes on an empty database; incompatible schema versions fail closed. Data in the embedded database does not migrate automatically. Never connect the test suite to a personal or production database.
-
-Docker is optional for developers only; a future installed desktop release must provide its own required runtime/storage components.
+The former PostgreSQL backend is retained only for existing configured environments, not recommended for new installs. To continue using it, install `pip install -e '.[postgres,test]'` and retain the existing private `DATABASE_URL`. The optional Compose file remains for legacy developer use. Do not unset a working PostgreSQL URL unless you intentionally want a separate SQLite database; no automatic migration or deletion occurs. Standard desktop packaging excludes this extra.
 
 ## Optional AI chat and LangSmith
 
@@ -64,4 +58,4 @@ pip install -e '.[test]'
 python -m unittest discover -s tests -v
 ```
 
-The PostgreSQL round-trip test is skipped by default. To run it, set `HQM_TEST_DATABASE_URL` to a disposable, synthetic-only PostgreSQL database named exactly `hqm_phase1_test`. All other tests require no external services or real credentials.
+The optional legacy PostgreSQL round-trip test is skipped by default. To run it, install `pip install -e '.[postgres,test]'` and set `HQM_TEST_DATABASE_URL` to a disposable, synthetic-only PostgreSQL database named exactly `hqm_phase1_test`. All other tests require no external services or real credentials.
