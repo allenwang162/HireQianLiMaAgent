@@ -53,6 +53,14 @@ The repository currently documents a Python 3.11+ FastAPI application with local
 | UI direction | Existing local UI first; React, TypeScript, Tailwind for a full dashboard |
 | Testing and deployment | Existing unittest suite; pytest as appropriate; Docker Compose and CI when justified |
 
+### Desktop distribution and startup
+
+- Treat downloadable desktop installation as a first-class delivery constraint. Target macOS first, then Windows; validate supported OS/CPU combinations and release artifacts on clean systems.
+- Installed users must not need Python, Git, Node.js, Homebrew, Docker, or a separately installed database server. Include or automatically provision all local dependencies for shipped features, using the owner's informed consent for required downloads and external integrations. Never bundle keys, tokens, personal data or paid service access.
+- Provide an application launcher for the installed Mac app and a single development entry point, targeted as `python -m hireqianlima` from an initialized environment. Both must use a common startup/lifecycle implementation, manage required services without redundant workers, expose the local dashboard, and handle graceful shutdown.
+- Keep private data outside replaceable installation files, preserve it across upgrade and uninstall by default, and validate migrations, recovery, signing/notarization and platform-specific packaging before public distribution. Do not expose the local service beyond loopback by default. See INS-001–011 in the living requirements.
+- These are delivery requirements, not claims that an installer or Python module entry point exists today; README must distinguish current launch instructions from the target.
+
 Prefer the existing stack over unnecessary substitutions. Add dependencies only when a concrete use case requires them; update package configuration, docs, and tests together. Development should work locally, with optional cloud services and explicit costs. LangSmith is not required for core functionality.
 
 ### Architectural separation
