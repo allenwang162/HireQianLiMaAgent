@@ -1,5 +1,7 @@
 # HireQianLiMa development roadmap
 
+The [living product requirements](requirements.md) specify the canonical expected behavior, stable requirement IDs, acceptance criteria and verification states. This roadmap tracks delivery order; update both documents when requirements or milestones change, following the requirements change-management procedure.
+
 ## Completed in initial foundation
 - Local FastAPI upload UI and endpoint for base PDF/DOCX resumes.
 - Private, immutable base versions and persistent active-version pointer.
