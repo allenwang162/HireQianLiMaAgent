@@ -1,0 +1,45 @@
+# Secrets (only the placeholder template is tracked)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+client_secret*.json
+token*.json
+secrets/
+.auth/
+.auth.json
+playwright/.auth/
+browser_profiles/
+
+# All real user data must stay under the private directory.
+.private/
+data/
+uploads/
+resumes/
+generated/
+artifacts/
+personal/
+profiles/
+*.docx
+*.pdf
+*.sqlite
+*.sqlite3
+*.db
+*.log
+
+# Development files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+dist/
+build/
+*.egg-info/
+node_modules/
+.DS_Store
