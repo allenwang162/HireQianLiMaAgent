@@ -33,7 +33,7 @@ Success means relevant verified opportunities, accurate applications, reduced ma
 
 ### Existing foundation
 
-The repository currently documents a Python 3.11+ FastAPI application with local PDF/DOCX base-resume upload, immutable resume versions, an active-version pointer, private storage, environment templates, and synthetic tests. Check the latest source and roadmap for changes. Do not claim that proposed integrations already work.
+The foundation includes a Python 3.11+ FastAPI application with local PDF/DOCX base-resume upload and immutable versions; typed career preferences, owner-reviewed evidence/answer records, LangGraph read-only chat and a Python module launcher. SQLite is the embedded development default; PostgreSQL is explicitly configurable, with no silent fallback. LangSmith metadata tracing is opt-in; live provider and macOS installer validation remain pending. Check the latest source and roadmap for changes. Do not claim that proposed integrations already work.
 
 ### Target stack (introduce incrementally)
 
@@ -59,7 +59,7 @@ The repository currently documents a Python 3.11+ FastAPI application with local
 - Installed users must not need Python, Git, Node.js, Homebrew, Docker, or a separately installed database server. Include or automatically provision all local dependencies for shipped features, using the owner's informed consent for required downloads and external integrations. Never bundle keys, tokens, personal data or paid service access.
 - Provide an application launcher for the installed Mac app and a single development entry point, targeted as `python -m hireqianlima` from an initialized environment. Both must use a common startup/lifecycle implementation, manage required services without redundant workers, expose the local dashboard, and handle graceful shutdown.
 - Keep private data outside replaceable installation files, preserve it across upgrade and uninstall by default, and validate migrations, recovery, signing/notarization and platform-specific packaging before public distribution. Do not expose the local service beyond loopback by default. See INS-001–011 in the living requirements.
-- These are delivery requirements, not claims that an installer or Python module entry point exists today; README must distinguish current launch instructions from the target.
+- The Python module launcher now exists; native installers are still planned. README must distinguish current platform verification from target distribution.
 
 Prefer the existing stack over unnecessary substitutions. Add dependencies only when a concrete use case requires them; update package configuration, docs, and tests together. Development should work locally, with optional cloud services and explicit costs. LangSmith is not required for core functionality.
 
@@ -187,7 +187,7 @@ python -m unittest discover -s tests -v
 Local development starts with the ignored .env created from .env.example, protected with chmod 600, then:
 
 ```bash
-uvicorn backend.main:app --host 127.0.0.1 --port 8000
+python -m hireqianlima
 ```
 
 Never overwrite an existing .env. Do not run destructive migrations, install unnecessary global software, force-push, or rewrite Git history without authorization. Use focused commits/PRs when requested.

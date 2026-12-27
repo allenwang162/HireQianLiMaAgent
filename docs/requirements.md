@@ -4,7 +4,7 @@
 | --- | --- |
 | Product | HireQianLiMa (千里马) — Personal AI Job Hunter |
 | Document ID | HQM-REQ |
-| Revision | 1.1 |
+| Revision | 1.1.1 |
 | Last updated | 2026-12-27 |
 | Status | Initial working baseline; proposed defaults remain subject to owner review |
 | Owner | Project owner |
@@ -81,11 +81,11 @@ This public document must remain generic: never add the owner's actual resume, c
 
 | ID | Requirement | Priority / Phase | State | Acceptance criteria |
 | --- | --- | --- | --- | --- |
-| PRO-001 | Owner can set and edit target roles, industries, companies, locations, remote/hybrid/on-site preferences, compensation, seniority and search exclusions. | M/P1 | N | Changes persist across restart and affect the next matching run without modifying historic results. |
-| PRO-002 | Store career facts as structured evidence with source, verification state, dates, and provenance. | M/P1 | N | Each approved fact can be traced to a source or explicit owner confirmation; uncertain facts are marked unverified. |
-| PRO-003 | Extract candidate facts from the active base resume for owner review. | M/P1 | N | Owner can approve, edit or reject extracted facts; unsupported facts are not available as verified evidence. |
-| PRO-004 | Maintain a reusable answer bank with approved answers, question context, verification date, and applicability. | M/P1 | N | A previously approved compatible answer is reusable; conflicting or stale answers trigger review. |
-| PRO-005 | Persist career profile, preferences, approved corrections and relevant job/application history between sessions. | M/P1 | N | Restart preserves stored approved facts; new corrections supersede active facts without rewriting past evidence. |
+| PRO-001 | Owner can set and edit target roles, industries, companies, locations, remote/hybrid/on-site preferences, compensation, seniority and search exclusions. | M/P1 | I | Changes persist across restart and affect the next matching run without modifying historic results. |
+| PRO-002 | Store career facts as structured evidence with source, verification state, dates, and provenance. | M/P1 | V | Each approved fact can be traced to a source or explicit owner confirmation; uncertain facts are marked unverified. |
+| PRO-003 | Extract candidate facts from the active base resume for owner review. | M/P1 | V | Owner can approve, edit or reject extracted facts; unsupported facts are not available as verified evidence. |
+| PRO-004 | Maintain a reusable answer bank with approved answers, question context, verification date, and applicability. | M/P1 | I | A previously approved compatible answer is reusable; conflicting or stale answers trigger review. |
+| PRO-005 | Persist career profile, preferences, approved corrections and relevant job/application history between sessions. | M/P1 | I | Restart preserves stored approved facts; new corrections supersede active facts without rewriting past evidence. |
 | PRO-006 | Provide owner control over private memory and profile data, including review, export and deletion subject to explicit audit/retention choices. | S/P6 | N | Owner can identify stored records, export authorized data and delete eligible records; deletion reports dependencies and results. |
 
 ### 5.2 Job discovery, verification and matching (JOB)
@@ -122,8 +122,8 @@ This public document must remain generic: never add the owner's actual resume, c
 
 | ID | Requirement | Priority / Phase | State | Acceptance criteria |
 | --- | --- | --- | --- | --- |
-| RES-001 | Upload a base PDF or DOCX resume via the local UI/API. | M/P0 | D | Valid file is accepted and activated; invalid format is rejected without replacing the active resume. |
-| RES-002 | Preserve immutable original resume versions and a persistent active-base pointer. | M/P0 | D | A new upload does not overwrite older bytes; activation survives restart. |
+| RES-001 | Upload a base PDF or DOCX resume via the local UI/API. | M/P0 | V | Valid file is accepted and activated; invalid format is rejected without replacing the active resume. |
+| RES-002 | Preserve immutable original resume versions and a persistent active-base pointer. | M/P0 | V | A new upload does not overwrite older bytes; activation survives restart. |
 | RES-003 | Review available base versions and choose an active one; delete only eligible unused versions. | S/P3 | N | Selecting another base version changes future tailoring only; historical application dependencies remain protected. |
 | RES-004 | Analyze the full job description and extract required and preferred skills, responsibilities, and eligibility requirements. | M/P3 | N | Structured output distinguishes requirements from preferences and marks ambiguous or unavailable data. |
 | RES-005 | Retrieve relevant verified career evidence and generate job-specific resume wording, summary, skills and accomplishments. | M/P3 | N | Two different job fixtures produce appropriately differentiated resumes grounded in the same verified career history. |
@@ -180,7 +180,7 @@ This public document must remain generic: never add the owner's actual resume, c
 | UX-004 | Provide resume/profile/answer review, job-specific resume preview and approval controls. | M/P3 | N | Owner can inspect evidence and approve/edit drafts; controls persist real state and disclose when a workflow is unavailable. |
 | UX-005 | Provide application timeline, pauses, current browser workflow, proposed answers, submitted artifact/evidence and reconciliation status. | M/P4 | N | Owner can identify the exact cause of an interruption and authorize only the intended job action. |
 | UX-006 | Provide scheduler/source settings, integration status and privacy options. | M/P2 | N | Enabled features are configurable; unsupported integration states are explicit and secrets are masked. |
-| UX-007 | Provide natural-language agent conversation for job hunting, progress queries and supported actions. | S/P5 | N | Agent uses actual records; side-effect actions follow the same authorization gates as the UI. |
+| UX-007 | Provide natural-language agent conversation for job hunting, progress queries and supported actions. | S/P5 | I | Agent uses actual records; side-effect actions follow the same authorization gates as the UI. |
 | UX-008 | Support exporting opportunity and application records to a user-requested private tabular file. | S/P5 | N | Export reflects the selected scope, timestamps and statuses, and remains outside tracked repository paths. |
 
 ### 5.8 Desktop installation and local launch (INS)
@@ -191,7 +191,7 @@ The product is a downloadable, locally installed desktop agent, not merely a hos
 | --- | --- | --- | --- | --- |
 | INS-001 | Publish a versioned, downloadable macOS installer for the supported macOS architecture(s); install the available local agent without cloning the repository. | M/P0 foundation package; complete release P6 | N | On a clean supported Mac, owner downloads a release, installs it, and opens the agent UI. Release identifies supported macOS versions and CPU architecture; unsupported platforms are reported clearly. |
 | INS-002 | Provide a self-contained installed runtime, including the required Python interpreter, app packages, web UI assets, local storage/database components, scheduler/worker and required browser/document-processing components for the features shipped in that release. | M/P0 foundation package; expand per feature release | N | On a clean supported Mac without preinstalled Python, Git, Node.js, Homebrew, Docker or database server, the installed release launches and its shipped local features work. Required components are included in the installer or installed automatically with disclosed download/consent; no manual dependency installation. Cloud credentials/model downloads and OS network permissions are separate first-run choices, not bundled secrets. |
-| INS-003 | Support one simple Python module command from an initialized development checkout/environment: `python -m hireqianlima` (or `python3 -m hireqianlima` when required by the shell). | M/P0 | N | After documented virtual-environment dependency installation, command from repository root starts the same local application runtime and required development services, reports/open the dashboard URL, and shuts down cleanly on Ctrl+C. No separate manual web-server, scheduler or worker launch commands for normal development use. |
+| INS-003 | Support one simple Python module command from an initialized development checkout/environment: `python -m hireqianlima` (or `python3 -m hireqianlima` when required by the shell). | M/P0 | I | After documented virtual-environment dependency installation, command from repository root starts the same local application runtime and required development services, reports/open the dashboard URL, and shuts down cleanly on Ctrl+C. No separate manual web-server, scheduler or worker launch commands for normal development use. |
 | INS-004 | Provide a normal macOS app/launcher that starts the local runtime and opens the dashboard without requiring Terminal. | M/P0 foundation package | N | Launch from Applications opens a healthy dashboard; if already running, it reuses the existing appropriately scoped instance instead of creating duplicate workers. Clear errors are shown for port conflicts or runtime startup failures. |
 | INS-005 | Provide guided first-run setup and health checks for required configuration, optional LLM/LangSmith keys, Gmail authorization, browsers and storage. | M/P1; expand per feature release | N | First launch can run local UI and supported offline/deterministic functionality without cloud credentials; explicitly configured unavailable features explain the prerequisites. Secrets are stored securely outside the installer and source control; no paid service or credential is selected silently. |
 | INS-006 | Store installed application data, resume documents, database/checkpoints, browser state, local config and logs outside replaceable installation files in appropriate per-user OS data locations with private permissions. | M/P0 | N | Relaunch and reinstall preserve records, while installer and distributable contain no actual owner data. Development private directories remain separate and ignored. |
@@ -215,7 +215,7 @@ The product is a downloadable, locally installed desktop agent, not merely a hos
 | NFR-SEC-004 | Enforce least privilege, scoped tool permissions, rate limits, destination validation, safe redirects and restricted actions. | M/P4 | N | Disallowed tool, endpoint or unauthorized side effect is blocked and recorded without sensitive payloads. |
 | NFR-SEC-005 | Validate file paths, sizes and type; add malware scanning and robust request limits before network exposure. | M/P0; hardening P6 | D | Invalid uploads and traversal are rejected; external deployment is blocked until stronger controls are verified. D applies only to documented basic validation. |
 | NFR-SEC-006 | Local loopback-only operation by default; authenticated access, HTTPS and secure sessions required before broader access. | M/P0; hardening P6 | D | Default binds locally; deployment review confirms security controls before any broader exposure. D applies only to documented local setup. |
-| NFR-PRV-001 | Minimize third-party data exposure; LangSmith off by default until consent and redaction are verified. | M/P1 | N | Traces disabled without opt-in; synthetic PII/secret redaction tests pass and no hidden provider fallback occurs. |
+| NFR-PRV-001 | Minimize third-party data exposure; LangSmith off by default until consent and redaction are verified. | M/P1 | I | Traces disabled without opt-in; synthetic PII/secret redaction tests pass and no hidden provider fallback occurs. |
 | NFR-PRV-002 | Provide retention, export, deletion, encryption-at-rest and encrypted backup practices for private data as deployment matures. | M/P6 | N | Retention and deletion behavior documented; encrypted backup restore exercise succeeds before production readiness. |
 | NFR-REL-001 | Persist jobs, profiles, application events and scheduled/agent executions as appropriate to phase; use atomic updates. | M/P2; application P4 | N | Restart/crash tests retain committed data and prevent duplicate records or side effects. |
 | NFR-REL-002 | Implement idempotency, bounded retries, backoff, timeouts, cancellation and safe side-effect reconciliation. | M/P4 | N | Fault injection after submit demonstrates no blind replay or false success. |
@@ -223,14 +223,14 @@ The product is a downloadable, locally installed desktop agent, not merely a hos
 | NFR-PER-001 | Execute discovery and application preparation asynchronously; avoid blocking the UI. | M/P2 | N | Dashboard remains usable while a simulated slow background task executes and shows progress. |
 | NFR-PER-002 | Support configurable source pagination, rate limits, concurrency, model budgets, and maximum run duration. | M/P2 | N | Budget or time exhaustion yields retained partial work and clear diagnostics rather than uncontrolled retries. |
 | NFR-OBS-001 | Record correlation IDs, execution duration, source outcomes, token/cost estimates where available, and sanitized failure reasons. | M/P2 | N | Run summary reconciles with component events; logs omit raw private inputs and credentials. |
-| NFR-OBS-002 | Support optional LangSmith tracing and evaluation without making core functionality depend on a key. | S/P1 | N | Offline tests and basic deterministic operations work without LangSmith; opt-in redacted traces are traceable to run IDs. |
+| NFR-OBS-002 | Support optional LangSmith tracing and evaluation without making core functionality depend on a key. | S/P1 | I | Offline tests and basic deterministic operations work without LangSmith; opt-in redacted traces are traceable to run IDs. |
 | NFR-AIQ-001 | Evaluate matching, factual resume generation, answer accuracy, unknown handling and policy adherence against synthetic or expressly approved redacted fixtures. | M/P3-P4 | N | Versioned evaluation suite and criteria report actual results; unsupported facts and unapproved actions fail gates. |
-| NFR-AIQ-002 | Model output is typed, validated and bounded; no direct LLM authority over submission or privileged tools. | M/P1 | N | Malformed and adversarial model outputs fail closed instead of performing external actions. |
-| NFR-MNT-001 | Python-first modular architecture with replaceable provider/source interfaces, deterministic services, typed schemas and database migrations as needed. | M/P1 | N | Core workflow tests can replace external providers with fakes; migrations are documented and reviewed. |
+| NFR-AIQ-002 | Model output is typed, validated and bounded; no direct LLM authority over submission or privileged tools. | M/P1 | I | Malformed and adversarial model outputs fail closed instead of performing external actions. |
+| NFR-MNT-001 | Python-first modular architecture with replaceable provider/source interfaces, deterministic services, typed schemas and database migrations as needed. | M/P1 | I | Core workflow tests can replace external providers with fakes; migrations are documented and reviewed. |
 | NFR-TST-001 | Automated tests use synthetic fixtures, local form fixtures and mocked external APIs; CI never submits a real application. | M/P0 | D | Documented baseline suite runs without keys; tests for new external workflows enforce dry-run/mocks. D covers baseline test setup only. |
-| NFR-TST-002 | New features have requirement-linked acceptance tests, failure cases and regression evidence. | M/P1 | N | A requirement reaches verified state only with a recorded successful test/evaluation or documented manual acceptance. |
+| NFR-TST-002 | New features have requirement-linked acceptance tests, failure cases and regression evidence. | M/P1 | I | A requirement reaches verified state only with a recorded successful test/evaluation or documented manual acceptance. |
 | NFR-UX-001 | Provide usable, accessible dashboard feedback, understandable errors and clear distinction between demo, live, partial and blocked states. | M/P2 | N | Core flows are keyboard usable, labels readable, statuses explicit; no inert controls imply success. |
-| NFR-COST-001 | Make LLM and external integrations configurable; show usage where available and avoid unapproved paid services. | M/P1 | N | Owner can disable optional services and set limits; unsupported or exceeded budget is surfaced. |
+| NFR-COST-001 | Make LLM and external integrations configurable; show usage where available and avoid unapproved paid services. | M/P1 | I | Owner can disable optional services and set limits; unsupported or exceeded budget is surfaced. |
 
 ## 7. End-to-end workflows and acceptance scenarios
 
@@ -344,6 +344,8 @@ Do not maintain a separate conflicting requirements copy in chat, issues or anot
 | 2026-12-27 | 1.0 | Initial living baseline: product scope, functional and nonfunctional requirements, scenarios, phases, decision register, and maintenance rules. | Owner requested comprehensive starting requirements based on original vision and engineering harness; default choices documented for review. | Adds stable requirement IDs and acceptance criteria; baseline documented functionality is D, all other items N pending acceptance verification. No application code changed. |
 
 | 2026-12-27 | 1.1 | Add INS-001–011: downloadable dependency-complete macOS installation first, Windows second, simple Python module launch; add E2E-11–13, DEC-012–014 and revise P0/P6 gates. | Owner explicitly requested direct Mac/PC installation, Mac first, and simple Python launch in local development; specific packaging choices remain proposals. | New requirements are N; prioritize launcher and macOS foundation packaging. No installer or launch entry point implemented by this documentation revision. |
+
+| 2026-12-27 | 1.1.1 | Implementation-status update for RES-001, RES-002, PRO-002, PRO-003, PRO-001, PRO-004, PRO-005, INS-003, UX-007, NFR-PRV-001, NFR-OBS-002, NFR-AIQ-002, NFR-MNT-001, NFR-TST-002, NFR-COST-001. | Phase 1 owner implementation request; local foundation acceptance evidence in [phase1-foundation.md](phase1-foundation.md). | Verified resume intake/versioning and owner-reviewed fact provenance/extraction; partial chat/preferences/answers, provider/trace contracts, one-command Linux launch and persistence. No live cloud calls or Mac installer verification. |
 
 ### Verification evidence template
 
