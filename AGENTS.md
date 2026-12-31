@@ -29,6 +29,8 @@ HireQianLiMa is not a generic chatbot or a bulk-application bot. It is a persist
 
 Success means relevant verified opportunities, accurate applications, reduced manual effort, and a reliable audit trail. Application volume is not the objective. Never guarantee interviews, hiring outcomes, or ATS acceptance.
 
+Use English for owner communication and user-facing application copy. After onboarding, prioritize a user-supplied job link in Apply Workspace. Discovery remains optional. Automate routine choices, show the result first and ask for input only when needed for accuracy, consent, recovery or an owner decision. Keep internal formatting controls out of the main workflow. Preparing a resume never grants application authority.
+
 ## 3. Current baseline and architecture direction
 
 ### Existing foundation
@@ -107,7 +109,7 @@ Every agent must have a narrow contract: purpose, typed inputs and outputs, allo
 - Generated or inferred statements are drafts, not approved facts. Do not silently promote them to long-term memory. User corrections supersede stale facts without corrupting historical application records.
 - Analyze job requirements, retrieve relevant verified facts, tailor summary and accomplishments, and validate every substantive claim before rendering. Distinguish mandatory requirements, desirable skills, and unsupported gaps.
 - Never fabricate or inflate experience, credentials, employment dates, job titles, accomplishments, metrics, technologies, or eligibility. Never hide missing mandatory qualifications through misleading language or keyword stuffing.
-- Prefer a clear, ATS-friendly two-page resume unless the user configures otherwise. Validate formatting and legibility; a fit score is a heuristic, not an ATS guarantee.
+- Limit tailored resume PDFs to two pages. Preserve unchanged originals and never silently truncate content. Validate formatting and legibility; a fit score is a heuristic, not an ATS guarantee.
 - Store the base resume ID, tailored resume version ID, job ID, template/prompt version, validation result, and exact submitted artifact (including checksum where appropriate). A new base resume must not change past application evidence.
 - Validate uploads by type, size, file structure, safe filenames and storage paths. Content and file names are untrusted. Add malware scanning and robust limits before broader exposure.
 

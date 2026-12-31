@@ -1,6 +1,6 @@
 """SQLAlchemy storage: primary private embedded SQLite; optional legacy PostgreSQL.
 
-Schema v1 is non-destructive bootstrap; future schema changes require migrations.
+Schema v2 adds workspace preferences and posting history without rewriting v1 records.
 """
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +14,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError
 
-from backend.schemas import Profile
+from backend.schemas import ContactReview, PreferenceReview, Profile
 
 metadata = MetaData()
 version = Table("hqm_schema", metadata, Column("id", Integer, primary_key=True), Column("version", Integer, nullable=False))
@@ -36,6 +36,13 @@ chat = Table(
 )
 
 
+workspace = Table("hqm_workspace", metadata, Column("name", String(64), primary_key=True),
+                  Column("value", JSON, nullable=False))
+postings = Table("hqm_postings", metadata, Column("board", String(80), primary_key=True),
+                 Column("external_id", String(32), primary_key=True), Column("details", JSON, nullable=False),
+                 Column("first_seen", String(40), nullable=False), Column("last_seen", String(40), nullable=False))
+
+
 class Conflict(Exception):
     pass
 
@@ -46,6 +53,7 @@ def now():
 
 class CareerStore:
     def __init__(self, private_dir: Path, database_url: str = ""):
+        self.private_dir = private_dir
         if database_url:
             url = make_url(database_url)
             if url.get_backend_name() != "postgresql":
@@ -72,14 +80,80 @@ class CareerStore:
         with self.engine.begin() as conn:
             if inspect(conn).has_table(version.name):
                 current = conn.scalar(select(version.c.version).where(version.c.id == 1))
-                if current != 1:
+                if current not in (1, 2):
                     raise RuntimeError("Unsupported career database schema; migration required.")
             else:
+                current = 2
                 version.create(conn)
-                conn.execute(insert(version).values(id=1, version=1))
+                conn.execute(insert(version).values(id=1, version=current))
+            if current == 1:
+                # Idempotent additive migration. Advance the marker only after both tables exist.
+                workspace.create(conn, checkfirst=True)
+                postings.create(conn, checkfirst=True)
+                conn.execute(update(version).where(version.c.id == 1).values(version=2))
             metadata.create_all(conn)
+            from backend.opportunities import initialize
+            initialize(conn)
             if conn.scalar(select(profile.c.id).where(profile.c.id == 1)) is None:
                 conn.execute(insert(profile).values(id=1, payload=Profile().model_dump(mode="json")))
+
+    def setting(self, name):
+        with self.engine.connect() as conn:
+            return conn.scalar(select(workspace.c.value).where(workspace.c.name == name))
+
+    def save_setting(self, name, value):
+        with self.engine.begin() as conn:
+            if not conn.execute(update(workspace).where(workspace.c.name == name).values(value=value)).rowcount:
+                conn.execute(insert(workspace).values(name=name, value=value))
+
+    def claim_analysis(self, request):
+        """Consume a queued consent once, even across multiple dashboard processes."""
+        with self.engine.begin() as conn:
+            if self.backend == "sqlite":
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
+            row = workspace.c.name == "analysis"
+            current = conn.scalar(select(workspace.c.value).where(row).with_for_update())
+            if current != request or current["state"] != "waiting":
+                return False
+            conn.execute(update(workspace).where(row).values(value=dict(current, state="attempted")))
+            return True
+
+    def confirm_onboarding(self, review):
+        """Save the reviewed version and only the three editable preference fields together."""
+        name = "contact:" + review.resume_id
+        value = ContactReview.model_validate(review.model_dump(include=set(ContactReview.model_fields))).model_dump()
+        with self.engine.begin() as conn:
+            if "preferred_name" not in review.model_fields_set:
+                previous = conn.scalar(select(workspace.c.value).where(workspace.c.name == name))
+                value["preferred_name"] = (previous or {}).get("preferred_name", "")
+            if review.preferences is not None:
+                if self.backend == "sqlite":
+                    conn.exec_driver_sql("BEGIN IMMEDIATE")
+                row = conn.scalar(select(profile.c.payload).where(profile.c.id == 1).with_for_update())
+                current = Profile.model_validate(row)
+                fields = set(PreferenceReview.model_fields)
+                if review.expected is None or current.model_dump(include=fields) != review.expected.model_dump():
+                    raise Conflict
+                updated = current.model_copy(update=review.preferences.model_dump())
+                conn.execute(update(profile).where(profile.c.id == 1).values(payload=updated.model_dump()))
+            if not conn.execute(update(workspace).where(workspace.c.name == name).values(value=value)).rowcount:
+                conn.execute(insert(workspace).values(name=name, value=value))
+
+    def save_postings(self, board, rows):
+        checked = now()
+        with self.engine.begin() as conn:
+            old = dict(conn.execute(select(postings.c.external_id, postings.c.first_seen)
+                                    .where(postings.c.board == board)).all())
+            for row in rows:
+                key = row["id"]
+                values = dict(details=row, last_seen=checked)
+                if key in old:
+                    conn.execute(update(postings).where(postings.c.board == board,
+                                 postings.c.external_id == key).values(**values))
+                else:
+                    conn.execute(insert(postings).values(board=board, external_id=key, first_seen=checked, **values))
+        return {"checked": checked, "jobs": [dict(row, first_seen=old.get(row["id"], checked),
+                new=row["id"] not in old) for row in rows]}
 
     def close(self):
         self.engine.dispose()
@@ -87,6 +161,17 @@ class CareerStore:
     def get_profile(self):
         with self.engine.connect() as conn:
             return Profile.model_validate(conn.scalar(select(profile.c.payload).where(profile.c.id == 1)))
+
+    def change_salary(self, expected, salary):
+        """Compare and swap the profile so stale tabs cannot silently replace newer answers."""
+        with self.engine.begin() as conn:
+            data = conn.scalar(select(profile.c.payload).where(profile.c.id == 1).with_for_update())
+            if data.get("compensation", "") != expected:
+                return False
+            stmt = update(profile).where(profile.c.id == 1)
+            if conn.dialect.name == "sqlite":
+                stmt = stmt.where(profile.c.payload == data)
+            return bool(conn.execute(stmt.values(payload=dict(data, compensation=salary))).rowcount)
 
     def put_profile(self, value: Profile):
         with self.engine.begin() as conn:
@@ -99,6 +184,29 @@ class CareerStore:
         with self.engine.begin() as conn:
             conn.execute(insert(memory).values(**values))
         return values
+
+    def resolve_question(self, key, payload, source):
+        record_id = uuid4().hex if payload else None
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(insert(workspace).values(name=key, value=record_id or "skipped"))
+                if payload:
+                    conn.execute(insert(memory).values(record_id=record_id, kind="fact", revision=1,
+                                 status="pending", payload=payload, source=source, created_at=now()))
+        except IntegrityError:
+            raise Conflict from None
+        return dict(record_id=record_id)
+
+    def add_comparison(self, snapshot, batch):
+        """Pin the original source index and its pending comparison records atomically."""
+        key = "career:v1:" + snapshot["base"]
+        with self.engine.begin() as conn:
+            if conn.scalar(select(workspace.c.name).where(workspace.c.name == key)) is None:
+                conn.execute(insert(workspace).values(name=key, value=snapshot))
+            for payload, source in batch:
+                conn.execute(insert(memory).values(record_id=uuid4().hex, kind="fact", revision=1,
+                             status="pending", payload=payload, source=source, created_at=now()))
+        return len(batch)
 
     def records(self, kind: str, history: bool = False):
         with self.engine.connect() as conn:
@@ -123,6 +231,11 @@ class CareerStore:
                 if request.correction is not None:
                     payload["text" if kind == "fact" else "answer"] = request.correction
                 source = dict(row["source"])
+                if kind == "fact":
+                    if "role_link" in request.model_fields_set:
+                        source["role_link"] = request.role_link.model_dump() if request.role_link else None
+                    elif payload != row["payload"] or request.decision != "approved":
+                        source["role_link"] = None
                 source["owner_reviewed"] = True
                 values = dict(record_id=record_id, kind=kind, revision=row["revision"] + 1,
                               status=request.decision, payload=payload, source=source, created_at=now())

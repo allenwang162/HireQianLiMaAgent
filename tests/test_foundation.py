@@ -186,7 +186,8 @@ class FoundationTests(unittest.TestCase):
     def test_unsupported_schema_fails_closed(self):
         import sqlite3
         db = Path(self.tmp.name)/"career.sqlite3"
-        with sqlite3.connect(db) as conn:
+        from contextlib import closing
+        with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("CREATE TABLE hqm_schema (id integer primary key, version integer)")
             conn.execute("INSERT INTO hqm_schema VALUES(1,99)")
         store = CareerStore(Path(self.tmp.name))

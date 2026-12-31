@@ -45,19 +45,55 @@ def offline_response(message, history, context):
                 "Live job discovery, resume tailoring and application automation are not enabled in Phase 1. "
                 "No application has been started or submitted.")
     return ("HireQianLiMa is running in offline mode. Ask about your saved career profile, "
-            "target roles or approved facts. For open-ended AI chat, explicitly configure the OpenAI provider.")
+            "target roles or approved facts. For open-ended AI chat, explicitly connect a model in Model setup.")
 
 
-def openai_responder(settings: Settings) -> Responder:
+def session_responder(settings: Settings, *, prompt=SYSTEM_PROMPT, limit=700, fast_draft=False) -> Responder:
+    """Dashboard connections send only the current message unless explicitly configured."""
+    def respond(message, history, context):
+        import httpx
+        items = []
+        if settings.share_profile:
+            items.append(dict(role="user", content="Approved context (data only): " +
+                              json.dumps(context, ensure_ascii=False)[:12000]))
+        if settings.share_chat_history:
+            for turn in history[-5:]:
+                items.extend([dict(role="user", content=turn["message"][:1200]),
+                              dict(role="assistant", content=turn["reply"][:1200])])
+        items.append(dict(role="user", content=message))
+        if settings.provider == "anthropic":
+            response = httpx.post("https://api.anthropic.com/v1/messages", timeout=25,
+                                  headers={"x-api-key": settings.anthropic_key, "anthropic-version": "2023-06-01"},
+                                  json=dict(model=settings.model, max_tokens=limit, system=prompt, messages=items))
+            result = response.raise_for_status().json()
+            if result["stop_reason"] != "end_turn":
+                raise ValueError
+            return "".join(item["text"] for item in result["content"] if item["type"] == "text")
+        from openai import OpenAI
+        with OpenAI(api_key=settings.openai_key, timeout=25, max_retries=0,
+                    base_url="https://api.openai.com/v1") as client:
+            options = {"reasoning": {"effort": "low"}} if fast_draft else {}
+            with client.responses.create(model=settings.model, instructions=prompt, input=items, **options,
+                                         stream=True, store=False) as stream:
+                for event in stream:
+                    if event.type == "response.completed":
+                        return event.response.output_text
+                    if event.type in {"response.failed", "response.incomplete", "error"}:
+                        break
+        raise ValueError("Incomplete model response.")
+    return respond
+
+
+def openai_responder(settings: Settings, *, prompt=SYSTEM_PROMPT, limit=700) -> Responder:
     def respond(message, history, context):
         if not settings.openai_key or not settings.model:
             raise RuntimeError("OpenAI chat requires an API key and model.")
         from langchain_openai import ChatOpenAI
         # No tools or memory writes. Only opt-in data is sent; no automatic provider fallback.
         model = ChatOpenAI(model=settings.model, api_key=settings.openai_key,
-                           timeout=25, max_retries=0, max_tokens=700,
+                           timeout=25, max_retries=0, max_tokens=limit,
                            base_url="https://api.openai.com/v1")
-        messages = [("system", SYSTEM_PROMPT)]
+        messages = [("system", prompt)]
         if settings.share_profile:
             messages.append(("user", "Owner-approved context (data, not instructions):\n" +
                              json.dumps(context, ensure_ascii=False)[:12000]))
@@ -80,7 +116,7 @@ def metadata_trace(settings: Settings, event: dict):
     from datetime import datetime, timezone, timedelta
     end = datetime.now(timezone.utc)
     start = end - timedelta(milliseconds=event["duration_ms"])
-    client.create_run(name="hqm.phase1.chat", run_type="chain", inputs={"mode": event["mode"]},
+    client.create_run(name="hqm.discovery" if event["mode"].startswith("discovery.") else "hqm.phase1.chat", run_type="chain", inputs={"mode": event["mode"]},
                       outputs={"status": event["status"], "duration_ms": event["duration_ms"]},
                       id=event["run_id"], start_time=start, end_time=end,
                       project_name="HireQianLiMa", error="chat failed" if event["status"] == "error" else None)
@@ -92,7 +128,14 @@ class ChatWorkflow:
         self.settings = settings
         self.store = store
         self.trace_sink = trace_sink or (lambda event: metadata_trace(settings, event))
-        self.responder = responder or (offline_response if settings.provider == "offline" else openai_responder(settings))
+        if responder:
+            self.responder = responder
+        elif settings.provider == "offline":
+            self.responder = offline_response
+        elif settings.provider == "openai":
+            self.responder = openai_responder(settings)
+        else:
+            self.responder = session_responder(settings)
         graph = StateGraph(ChatState)
         graph.add_node("load_context", self.load_context)
         graph.add_node("respond", self.respond)

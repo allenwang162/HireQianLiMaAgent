@@ -19,6 +19,8 @@ class Settings:
     provider: str = "offline"
     model: str = ""
     openai_key: str = field(default="", repr=False)
+    anthropic_key: str = field(default="", repr=False)
+    expires: float = 0
     share_profile: bool = False
     share_chat_history: bool = False
     trace_enabled: bool = False
@@ -27,12 +29,16 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         load_dotenv(ROOT / ".env", override=False)
+        provider = os.getenv("AI_PROVIDER", "offline").strip().lower()
+        if provider == "chatgpt":
+            raise ValueError("ChatGPT plan access requires dashboard sign-in.")
         return cls(
             private_dir=Path(os.getenv("PRIVATE_DATA_DIR") or ROOT / ".private"),
             database_url=os.getenv("DATABASE_URL", "").strip(),
-            provider=os.getenv("AI_PROVIDER", "offline").strip().lower(),
-            model=os.getenv("OPENAI_MODEL", "").strip(),
+            provider=provider,
+            model=os.getenv("ANTHROPIC_MODEL" if provider == "anthropic" else "OPENAI_MODEL", "").strip(),
             openai_key=os.getenv("OPENAI_API_KEY", ""),
+            anthropic_key=os.getenv("ANTHROPIC_API_KEY", ""),
             share_profile=enabled("AI_SHARE_PROFILE"),
             share_chat_history=enabled("AI_SHARE_CHAT_HISTORY"),
             trace_enabled=enabled("LANGSMITH_TRACING"),
@@ -40,5 +46,5 @@ class Settings:
         )
 
     def __post_init__(self):
-        if self.provider not in {"offline", "openai"}:
-            raise ValueError("AI_PROVIDER must be offline or openai.")
+        if self.provider not in {"offline", "openai", "anthropic", "chatgpt"}:
+            raise ValueError("Unsupported AI provider.")

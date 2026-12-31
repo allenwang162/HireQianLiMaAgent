@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HireQianLiMa</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml" sizes="any">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<aside>
+<a class="brand" href="#" aria-label="HireQianLiMa home">
+<img src="/sidebar.png" alt="HireQianLiMaAgent" width="1248" height="1696">
+</a>
+<nav aria-label="Workspace">
+<a href="#agent"><i data-icon="chat"></i>Agent</a>
+<a href="#applications"><i data-icon="history"></i>Application history</a>
+<a href="#resume"><i data-icon="file"></i>Resume import<i id="resume-check" data-icon="check" hidden></i></a>
+<a href="#profile"><i data-icon="sliders"></i>Preferences</a>
+<a href="#models"><i data-icon="gear"></i>Model setup<span id="model-dot" hidden></span></a>
+<details id="more-tools"><summary>More tools</summary>
+<a href="#discovery"><i data-icon="compass"></i>Job discovery</a>
+<a href="#apply"><i data-icon="case"></i>Apply Workspace</a>
+<a href="#chat"><i data-icon="chat"></i>Career memory</a>
+<a href="#evidence"><i data-icon="layers"></i>Career evidence</a>
+<a href="#answers"><i data-icon="book"></i>Answer bank</a>
+</details>
+</nav>
+<div class="local"><i data-icon="lock"></i>Private workspace</div>
+</aside>
+<div class="shell">
+<header><button class="plain" id="menu" aria-label="Toggle navigation" aria-expanded="false"><i data-icon="menu"></i></button>
+<span id="crumb">Workspace</span><a id="service" role="status" href="#models">Checking model…</a></header>
+<main>
+<p role="alert" id="error"></p>
+<div id="recovery" hidden>
+<p role="status" id="fix-message"></p>
+<button id="retry-connection">Retry connection</button>
+<button id="reconnect" class="secondary">Reconnect</button>
+<button id="stop-analysis" class="plain">Cancel pending analysis</button>
+</div>
+<div id="steps" hidden><span id="first">1</span>Model setup<b></b><span id="second">2</span>Resume import</div>
+<section id="agent" hidden>
+<div id="dialogue">
+<div class="agent-bar"><strong>QianLiMa</strong><button id="fresh-job" class="secondary" hidden>New job</button></div>
+<div id="conversation" role="log" aria-label="Conversation"></div>
+<div id="agent-busy" role="status" hidden><span></span></div>
+<div id="choices"></div>
+<small id="tailor-note" hidden></small>
+<form id="compose"><textarea id="utterance" aria-label="Message QianLiMa" rows="2" maxlength="4096" placeholder="Paste a job link or ask a question"></textarea>
+<button aria-label="Send message"><i data-icon="arrow"></i></button></form>
+</div>
+<div id="viewer" aria-label="Workspace preview">
+<div class="agent-bar"><strong id="viewer-title">Getting started</strong></div>
+<div id="viewer-tabs" hidden aria-label="Job documents"></div>
+<div id="stage"></div>
+<div id="alternate" hidden></div>
+</div>
+</section>
+<section id="apply" hidden>
+<h1>Apply Workspace</h1>
+<form id="intake" class="panel">
+<div class="entry"><input id="posting-url" aria-label="Job posting link" aria-describedby="tailor-notice" name="url" type="url" required placeholder="Paste a job link to tailor your resume" maxlength="4096"></div>
+<label class="check"><input type="checkbox" id="use-original">Use my own resume</label>
+<small id="tailor-notice"></small>
+<details id="manual-posting" hidden><summary>Enter job details</summary>
+<div class="fields">
+<label>Employer<input name="company"></label><label>Job title<input name="title"></label>
+<label>Requisition ID<input name="req"></label><label>Location<input name="location"></label>
+</div>
+<label>Published pay<input name="pay"></label>
+<label>Job description<textarea name="description" maxlength="30000" rows="7"></textarea></label>
+<button>Analyze pasted description</button>
+</details>
+</form>
+<p role="status" id="import-note"></p>
+<div class="panel" id="tailor-progress" hidden>
+<svg viewBox="0 0 150 100" aria-hidden="true" fill="#23694f">
+<ellipse cx="77" cy="89" rx="53" ry="2" fill="#b6dccc"/>
+<g class="stride">
+<path class="tail" d="M49 41Q36 28 23 40T3 46Q13 57 30 47L20 55Q34 55 49 41"/>
+<g fill="#17463b">
+<path class="hind far" d="M44 43L56 49L45 65L18 80H12L13 75L36 60Z"/>
+<path class="fore far" d="M84 48L94 48L106 60L133 70L137 76L129 76L100 66Z"/>
+</g>
+<path d="M38 47Q39 31 61 36Q82 42 94 23L108 14L116 6L116 17L124 21L135 36L132 41L125 41L112 34L105 33Q102 59 87 60Q73 64 59 56Q39 61 38 47"/>
+<path fill="#84b991" d="M110 14Q94 6 78 21L93 17Q84 27 71 26L84 30L72 35Q90 37 99 23Z"/>
+<path class="hind" d="M41 41Q31 49 39 61L31 66L21 82L23 87L29 84L36 71L51 64L56 48Z"/>
+<path class="fore" d="M81 51Q88 65 107 55L116 66L120 74L126 72L125 66L111 46L96 49Z"/>
+<circle cx="119" cy="25" r="1.6" fill="white"/>
+</g></svg>
+<div><strong role="status">Tailoring your résumé…</strong>
+<p>Drafting with your model, then checking sources on this device.</p>
+<small>Keep this tab open. · <span id="tailor-time">0:00</span></small></div>
+</div>
+<div id="work-review"></div>
+<div class="panel" id="work-queue" hidden><h2>My jobs</h2><div id="work-list"></div></div>
+</section>
+<section id="applications" hidden>
+<h1>Application history</h1>
+<p>Imported jobs, saved resumes and application updates. Saving a resume does not submit an application.</p>
+<div id="application-list"></div>
+</section>
+<section id="models" hidden>
+<div class="hero">
+<small>Personal career agent</small>
+<h1>Choose your AI model</h1>
+<p>Connect a provider for AI chat or start offline.</p>
+<svg viewBox="0 0 335 175" aria-hidden="true">
+<circle cx="226" cy="65" r="39" fill="#f4c272"/>
+<path d="M0 162Q62 98 102 122T194 99T335 64V175H0" fill="#c2ddc7"/>
+<path d="M0 172Q60 160 138 114T232 93T335 51V175H0" fill="#94bfaa"/>
+<path d="M30 175Q132 112 204 127T335 84V175" fill="#518e7c"/>
+<path d="M90 175Q178 128 242 139T335 108V175" fill="#245f56"/>
+<path d="M240 175Q290 148 240 145T220 123T265 107Q181 120 220 140T185 175" fill="#e8f5cf"/>
+<path d="M124 47q8-1 12 5 4-8 13-9m3 18q5-1 9 3 3-6 9-6" fill="none" stroke="#275850" stroke-width="2" stroke-linecap="round"/></svg>
+</div>
+<div class="panel">
+<h2>Model provider</h2><p id="active-model"></p>
+<div class="providers">
+<button id="gpt" aria-pressed="false"><span class="mark"><i data-icon="knot"></i></span><strong>ChatGPT</strong><small>OpenAI</small></button>
+<button id="claude" aria-pressed="false"><span class="mark"><i data-icon="sun"></i></span><strong>Claude</strong><small>Anthropic</small></button>
+</div>
+<div id="setup-body" hidden>
+<div id="login-area"><button id="login">Continue with ChatGPT</button>
+<p class="help">Sign in on OpenAI’s website and allow plan usage. Eligible plan limits or credits apply. You can also use an OpenAI API key.</p></div>
+<form id="key-form" autocomplete="off"><label for="api-key" id="key-label">API key</label>
+<div class="entry"><input id="api-key" type="password" autocomplete="off" spellcheck="false" required maxlength="4096" placeholder="Paste your API key"><button>Check key &amp; list models</button></div>
+<p class="help"><a id="key-link" target="_blank" rel="noreferrer">Get an API key ↗</a> · Checking lists models without sending a chat message. API usage is billed separately.</p></form>
+<form id="choose-form" hidden>
+<label id="remember-label" hidden><input id="remember" type="checkbox" checked> Remember this connection in macOS Keychain</label>
+<p id="resume-consent" hidden></p><label for="model-choice">Select a model</label><div class="entry"><select id="model-choice" required></select><button id="activate-model">Use this model</button></div>
+<button id="only-connect" class="secondary" hidden>Connect without analysis</button></form>
+<p>Remembered connections restore on startup. Otherwise credentials expire with this session. Switching offline removes the saved connection from this Mac.</p>
+</div>
+<p class="status" id="model-status" role="status"></p>
+<div class="bottom"><button id="offline" class="plain">Continue offline <i data-icon="arrow"></i></button></div>
+</div>
+<p class="privacy"><i data-icon="lock"></i>Only authorized resume excerpts are shared for analysis. Your original file stays local.</p>
+</section>
+<section id="resume" hidden>
+<h1>Import your resume</h1><p>Start with your most recent PDF or DOCX. Your original stays on this device.</p>
+<div class="panel">
+<p id="resume-status" class="status" role="status"></p>
+<form id="upload">
+<label class="drop" for="resume-file"><i data-icon="upload"></i><strong id="file-title">Choose a resume or drop it here</strong><span>PDF or DOCX · Up to 10 MiB</span>
+<input id="resume-file" name="file" type="file" accept=".pdf,.docx" required></label>
+<p class="status" id="import-info"></p>
+<button id="import-button">Import resume</button>
+<button class="secondary" id="local-only" hidden>Import locally only</button>
+<button type="button" class="plain" id="cancel-replace" hidden>Cancel</button></form>
+<form id="contact" hidden>
+<h2>Contact details</h2><p id="contact-note"></p>
+<div class="fields"><label>Full Legal Name<input id="full-name" maxlength="500" autocomplete="name"></label>
+<label>Preferred Name<input id="preferred-name" maxlength="500" autocomplete="nickname" placeholder="Optional"></label></div>
+<div class="fields"><label>Email<input id="email" type="email" maxlength="500"></label>
+<label>Phone<input id="phone" type="tel" maxlength="500"></label></div>
+<div class="preferences">
+<h2>Career preferences</h2>
+<p id="suggestion-note" role="status"></p>
+<div id="ranked" hidden>
+<div class="row"><strong>Top 5 suggested roles</strong><button class="plain" type="button" id="use-draft">Use suggestions</button></div>
+<ol id="suggestions"></ol>
+<small>U.S. outlook, 2025–2035 · Projections, not live openings.
+<a href="https://www.onetonline.org/find/bright?b=0" target="_blank" rel="noreferrer">O*NET Bright Outlook ↗</a></small>
+</div>
+<div id="retry-area" hidden><p class="status" id="retry-info"></p>
+<button type="button" class="secondary" id="suggest">Suggest five roles</button></div>
+<label>Target roles<input id="draft-roles" placeholder="Separate roles with commas"></label>
+<div class="fields"><label>Industries<input id="draft-industries" placeholder="Optional"></label>
+<label>Seniority<input id="draft-level" maxlength="500" placeholder="Optional"></label></div>
+</div>
+<p id="career-summary" role="status" hidden></p>
+<button id="confirm">Confirm and continue</button>
+<button id="confirm-chat" class="secondary" hidden>Confirm and review in Career memory</button><button type="button" id="replace" class="secondary">Replace resume</button>
+<p class="status" id="contact-status" role="status"></p></form>
+<div id="more" hidden><button id="extract" class="secondary">Extract career evidence</button>
+<p id="extract-status" role="status"></p></div>
+</div></section>
+<section id="discovery" hidden>
+<div class="row"><h1>Job discovery</h1><button id="refresh" disabled><i data-icon="refresh"></i>Scan jobs</button></div>
+<p id="job-status" role="status"></p>
+<details class="panel" id="source"><summary id="source-summary">Sources &amp; history</summary>
+<label><input type="checkbox" id="market" checked> Discover employers from the daily public job index</label>
+<p>Search across employers using <a href="https://github.com/Riley-Dorrington/job-board-aggregator" target="_blank" rel="noreferrer">Riley Dorrington’s Job Board Aggregator</a> (<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noreferrer">CC BY-NC 4.0</a>). Matching runs locally. Only dated, verified employer postings qualify.</p>
+<label>Additional employer boards · optional, one per line<textarea id="boards" rows="3" placeholder="greenhouse:board-token"></textarea></label>
+<label>Official Workday or Dayforce posting URLs · up to eight, one per line<textarea id="official-links" rows="2"></textarea></label>
+<label><input type="checkbox" id="auto-boards"> Refresh saved employer sources on entry (once per minute, disabled when public search terms are set)</label>
+<label><input type="checkbox" id="morning"> Daily scan while the app is running, using local matching and public employer sources</label>
+<label>Hour on this Mac (0–23)<input type="number" min="0" max="23" id="scan-hour" value="8"></label>
+<label>Optional public search terms<input id="public-query" maxlength="120" placeholder="Principal engineer AI remote"></label>
+<p id="search-info"></p>
+<label><input type="checkbox" id="targeted"> Use suggested searches instead of my public terms. Share role, skill, industry and location terms with Brave for manual scans.</label>
+<div id="search-ideas"></div>
+<label>Application history · one record per line<textarea id="prior" maxlength="50000" placeholder="gmail | Example Co | JR123 | applied&#10;linkedin | Example Co | Software Engineer | rejected"></textarea></label>
+<p>Use linkedin, gmail or tracker | employer or board token | requisition, posting ID or exact title | applied, confirmed or rejected. Leave the job field blank for an ambiguous receipt. Imported history persists after scanning. Use exact requisitions when possible.</p>
+<details><summary>Employer registry</summary><div id="registry"></div></details>
+<div id="coverage"></div></details>
+<details class="panel"><summary>Qualification &amp; scoring</summary>
+<p>Weights must total 100. Score thresholds apply only after verification and eligibility checks. Save settings by scanning.</p>
+<div id="rubric"></div>
+<details><summary>Matching preferences</summary>
+<label>Technical themes, comma separated<input id="fit-tech"></label>
+<label>Senior titles, comma separated<input id="fit-titles"></label>
+<label>Industries, comma separated<input id="fit-industries"></label>
+<label>Annual base preference in USD<input id="fit-base" type="number" min="0"></label>
+<label>Remote country code<input id="fit-country"></label>
+<label>Hybrid city<input id="fit-city"></label>
+<label>Home state for eligibility<input id="fit-state"></label>
+</details>
+<label><input type="checkbox" id="assess-ai"> For this scan only, share up to 30 approved career facts, target roles, industries and official job text with the connected model. Up to 20 assessment calls may incur charges.</label>
+<p>Without consent the agent uses local evidence checks. Unresolved requirements stay in review.</p></details>
+<div id="daily-summary" role="status"></div>
+<h2>Apply queue</h2>
+<p id="ranking-info"></p><p id="history-info"></p>
+<div id="jobs" class="queue-table"></div>
+<details class="panel" id="review-panel" hidden><summary id="review-label">Needs review</summary>
+<p>These roles are outside Ready. Check missing evidence, restrictions and application history before acting.</p>
+<div id="review-jobs" class="queue-table"></div></details>
+<details class="panel" id="previous-results" hidden><summary id="previous-label">Previous matches</summary><p>Saved results from earlier scans. Check the official link again before applying.</p><div id="previous-jobs" class="queue-table"></div></details>
+<details class="panel"><summary id="tracker-count">Application tracker</summary><div id="recent"></div><div id="tracker"></div></details>
+</section>
+<section hidden id="chat"><h1>Career memory</h1>
+<div class="panel" id="career-panel">
+<div class="career-bar"><h2>Career facts</h2><button type="button" class="secondary" id="career-add">Add a fact</button></div>
+<p id="career-count" aria-live="polite"></p>
+<form hidden id="career-form">
+<label>What should I remember?<textarea id="career-text" maxlength="2000" required placeholder="Include your role, employer and what you accomplished."></textarea></label>
+<label>Category<select id="career-kind"><option value="accomplishment">Accomplishment</option><option value="experience">Experience</option><option value="skill">Skill</option><option value="education">Education</option><option value="certification">Certification</option><option value="other">Other</option></select></label>
+<button>Review locally</button> <button type="button" class="secondary" id="career-cancel">Cancel</button>
+</form>
+<div id="career-turn" aria-live="polite"></div>
+<p id="career-note" role="status"></p>
+<details><summary>Master career profile</summary><div id="career-details"></div></details>
+</div><div class="panel"><p id="chat-mode">Checking provider…</p><div id="chatlog" class="chatlog" role="log" aria-live="polite"></div><form id="chat-form"><label for="message">Message</label><textarea id="message" required maxlength="4000" placeholder="What target roles have I saved?"></textarea><button>Send</button><p id="chat-status" class="status" role="status"></p></form><div class="notice">Use Add a fact or begin with “Remember:” to draft career evidence locally. Only confirmed facts are added to your approved profile.</div></div></section>
+<section hidden id="profile"><h1>Career preferences</h1><div class="panel"><p>List multiple values separated by commas. Changes are stored locally.</p><form id="profile-form"><div class="fields">
+<label>Target roles<input id="target_roles"></label><label>Locations<input id="locations"></label><label>Industries<input id="industries"></label><label>Preferred companies<input id="companies"></label><label>Seniority<input id="seniority" maxlength="500"></label><label>Compensation preference<input id="compensation" maxlength="500"></label><label>Work arrangements<input id="work_arrangements" placeholder="remote, hybrid, on-site"></label><label>Exclusions<input id="exclusions"></label></div><button>Save preferences</button></form><p id="profile-status" class="status" role="status"></p></div></section>
+<section hidden id="evidence"><h1>Career evidence</h1><div class="panel"><p>Only owner-approved facts are available as verified career context. Review or correct extracted lines before approval.</p><form id="fact-form"><label for="category">Category</label><select id="category"><option>experience</option><option>skill</option><option>certification</option><option>accomplishment</option><option>education</option><option>other</option></select><label for="fact">Career fact</label><textarea id="fact" maxlength="2000" required></textarea><button>Save draft fact</button></form><p id="fact-status" class="status" role="status"></p><div id="fact-list"></div></div></section>
+<section hidden id="answers"><h1>Answer bank</h1><div class="panel"><p>Save answers as drafts and explicitly approve them for future reuse.</p><form id="answer-form"><label for="question">Question</label><input id="question" required maxlength="160"><label for="answer">Answer</label><textarea id="answer" required maxlength="2000"></textarea><label for="applicability">Applicability / context</label><input id="applicability" maxlength="500"><button>Save draft answer</button></form><p id="answer-status" class="status" role="status"></p><div id="answer-list"></div></div></section>
+</main></div>
+<script>/*SCRIPT*/</script>
+</body></html>

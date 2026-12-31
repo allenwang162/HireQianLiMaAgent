@@ -40,7 +40,8 @@ class ResumeStore:
         _private_dir(self.versions)
         self.pointer = self.root / "active.json"
 
-    def upload(self, filename: str, content: bytes) -> dict:
+    @staticmethod
+    def validate_file(filename: str, content: bytes):
         name = Path(filename.replace("\\", "/")).name
         suffix = Path(name).suffix.lower()
         if not content or len(content) > MAX_BYTES:
@@ -58,6 +59,10 @@ class ResumeStore:
         else:
             raise ValueError("Only PDF and DOCX resumes are accepted.")
 
+        return name, suffix
+
+    def upload(self, filename: str, content: bytes) -> dict:
+        name, suffix = self.validate_file(filename, content)
         version_id = uuid.uuid4().hex
         version_dir = self.versions / version_id
         _private_dir(version_dir)
@@ -65,6 +70,7 @@ class ResumeStore:
         _atomic_write(document, content)
         record = {
             "id": version_id,
+            "replacement": self.pointer.exists(),
             "original_filename": name,
             "format": suffix[1:],
             "uploaded_at": datetime.now(timezone.utc).isoformat(),

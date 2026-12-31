@@ -5,7 +5,7 @@ from defusedxml.ElementTree import fromstring
 from pypdf import PdfReader
 
 
-def candidates(path: Path) -> list[tuple[str, str]]:
+def candidates(path: Path, limit: int = 50, preserve: bool = False) -> list[tuple[str, str]]:
     lines = []
     if path.suffix == ".pdf":
         reader = PdfReader(path)
@@ -28,9 +28,11 @@ def candidates(path: Path) -> list[tuple[str, str]]:
     result = []
     for line, locator in lines:
         clean = " ".join(line.split())
-        if 3 <= len(clean) <= 2000 and clean not in seen:
+        if preserve and len(clean) > 4000:
+            raise ValueError("Paragraph too long.")
+        if (preserve and clean) or (3 <= len(clean) <= 2000 and clean not in seen):
             seen.add(clean)
             result.append((clean, locator))
-        if len(result) >= 50:
+        if len(result) >= limit:
             break
     return result

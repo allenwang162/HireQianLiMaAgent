@@ -1,45 +1,23 @@
-"""Single-page local UI; all dynamic private data rendered as text."""
-DASHBOARD = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+"""Self-contained dashboard served from packaged local assets."""
+from base64 import b64encode
+from pathlib import Path
+
+UI = Path(__file__).with_name("ui")
+DASHBOARD = (UI / "index.html").read_text(encoding="utf-8").replace(
+    "/*STYLE*/", (UI / "dashboard.css").read_text(encoding="utf-8")
+).replace("/*SCRIPT*/", "\n".join((UI / name).read_text(encoding="utf-8") for name in ("dashboard.js", "agent.js")))
+
+SIDEBAR_LOGO = (UI / "sidebar.png").read_bytes()
+
+# Frame the badge in the source artwork's 1248 × 1696 coordinate system.
+# Browser icons cannot fetch external resources, so the SVG embeds its own PNG.
+LOGO = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="210 198 852 852">
 <title>HireQianLiMa</title>
-<style>
-:root{font:15px system-ui;color:#182f40;background:#f3f6f7;line-height:1.55;--accent:#155b59;--muted:#526775}
-*{box-sizing:border-box}body{margin:0}header{background:#173747;color:white;padding:22px 5vw;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}header h1{font-size:24px;margin:0}header p{margin:0;color:#c5d9d9;font-size:14px}main{max-width:1280px;margin:auto;padding:28px 4vw 48px}nav{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 22px}nav a{color:var(--accent);font-weight:650;text-decoration:none;padding:8px 12px;background:white;border:1px solid #d7e1e3;border-radius:7px}
-.layout{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}.panel{background:white;border:1px solid #d7e1e3;border-radius:12px;padding:22px;margin-bottom:18px}h2{font-size:19px;margin:0 0 8px}p{color:var(--muted);margin:8px 0 14px}label{display:block;font-weight:650;margin-top:10px}input,textarea,select{font:inherit;border:1px solid #b9cacc;border-radius:6px;padding:8px 10px;max-width:100%;width:100%;color:inherit;background:white}textarea{min-height:78px;resize:vertical}input[type=file]{padding:8px}button{font:inherit;background:var(--accent);color:white;border:0;border-radius:6px;cursor:pointer;padding:9px 15px;margin:10px 6px 0 0}button.secondary{background:#e5efef;color:#164845}button:disabled{opacity:.55;cursor:wait}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #d49e4d;outline-offset:2px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}.status{font-size:13px;color:var(--muted);overflow-wrap:anywhere}.chatlog{height:340px;overflow:auto;background:#f5f9f9;border:1px solid #d9e5e5;border-radius:8px;padding:12px}.bubble{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;padding:10px 13px;border-radius:9px;background:#fff;border:1px solid #d7e1e3}.user{background:#dbedeb;margin-left:16px}.record{border-top:1px solid #e1e9e9;padding:12px 0;overflow-wrap:anywhere}.record small{display:block;color:var(--muted)}.record textarea{min-height:62px}.notice{padding:10px;border-left:3px solid #d3a34b;background:#fff9e9;font-size:13px;color:#5c4a2c}.chip{background:#2e5261;border-radius:16px;padding:7px 12px;font-size:12px}footer{color:var(--muted);font-size:13px} @media(max-width:850px){.layout{grid-template-columns:1fr}.fields{grid-template-columns:1fr}main{padding:18px}}
-</style></head><body><header><div><h1>HireQianLiMa</h1><p>Personal career agent</p></div><div id="service" class="chip" role="status">Connecting…</div></header>
-<main><nav aria-label="Sections"><a href="#chat">Agent chat</a><a href="#profile">Career preferences</a><a href="#resume">Resume</a><a href="#evidence">Career evidence</a><a href="#answers">Answer bank</a></nav>
-<div class="layout"><div>
-<section class="panel" id="chat"><h2>Agent chat</h2><p id="chat-mode">Checking provider…</p><div id="chatlog" class="chatlog" role="log" aria-live="polite"></div><form id="chat-form"><label for="message">Message</label><textarea id="message" required maxlength="4000" placeholder="What target roles have I saved?"></textarea><button>Send</button><p id="chat-status" class="status" role="status"></p></form><div class="notice">Phase 1: career profile and chat. Live job search and application automation are not enabled.</div></section>
-<section class="panel" id="resume"><h2>Base resume</h2><p>Upload PDF or DOCX, up to 10 MiB. Original versions are retained privately.</p><form id="upload"><label for="resume-file">Choose resume</label><input id="resume-file" name="file" type="file" accept=".pdf,.docx" required><button>Upload resume</button></form><p id="resume-status" role="status" class="status"></p><button id="extract" class="secondary">Extract evidence for review</button><p id="extract-status" class="status" role="status"></p></section>
-<section class="panel" id="answers"><h2>Answer bank</h2><p>Save answers as drafts and explicitly approve them for future reuse.</p><form id="answer-form"><label for="question">Question</label><input id="question" required maxlength="160"><label for="answer">Answer</label><textarea id="answer" required maxlength="2000"></textarea><label for="applicability">Applicability / context</label><input id="applicability" maxlength="500"><button>Save draft answer</button></form><p id="answer-status" class="status" role="status"></p><div id="answer-list"></div></section>
-</div><div>
-<section class="panel" id="profile"><h2>Career preferences</h2><p>List multiple values separated by commas. Changes are stored locally.</p><form id="profile-form"><div class="fields">
-<label>Target roles<input id="target_roles"></label><label>Locations<input id="locations"></label><label>Industries<input id="industries"></label><label>Preferred companies<input id="companies"></label><label>Seniority<input id="seniority" maxlength="500"></label><label>Compensation preference<input id="compensation" maxlength="500"></label><label>Work arrangements<input id="work_arrangements" placeholder="remote, hybrid, on-site"></label><label>Exclusions<input id="exclusions"></label></div><button>Save preferences</button></form><p id="profile-status" class="status" role="status"></p></section>
-<section class="panel" id="evidence"><h2>Career evidence</h2><p>Only owner-approved facts are available as verified career context. Review or correct extracted lines before approval.</p><form id="fact-form"><label for="category">Category</label><select id="category"><option>experience</option><option>skill</option><option>certification</option><option>accomplishment</option><option>education</option><option>other</option></select><label for="fact">Career fact</label><textarea id="fact" maxlength="2000" required></textarea><button>Save draft fact</button></form><p id="fact-status" class="status" role="status"></p><div id="fact-list"></div></section>
-</div></div><footer>Local workspace · All saved data is private. Cloud chat and metadata tracing require explicit configuration.</footer></main>
-<script>
-const el=id=>document.getElementById(id);
-async function api(path,method='GET',data){
- const options={method};if(data instanceof FormData)options.body=data;else if(data!==undefined){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(data)}
- const response=await fetch(path,options);const result=await response.json();if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Request failed.');return result;
-}
-const report=(id,text)=>el(id).textContent=text;
-function bind(formId,statusId,fn){el(formId).addEventListener('submit',async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button');b.disabled=true;report(statusId,'Working…');try{await fn(e.currentTarget);report(statusId,'Saved.')}catch(err){report(statusId,err.message)}finally{b.disabled=false}})}
-const lists=['target_roles','locations','industries','companies','work_arrangements','exclusions'];
-const strings=['seniority','compensation'];
-async function loadProfile(){const p=await api('/api/profile');for(const key of lists)el(key).value=p[key].join(', ');for(const key of strings)el(key).value=p[key]}
-bind('profile-form','profile-status',async()=>{const p={};for(const k of lists)p[k]=el(k).value.split(',').map(v=>v.trim()).filter(Boolean);for(const k of strings)p[k]=el(k).value;await api('/api/profile','PUT',p)});
-async function resume(){const r=await api('/api/resumes/active');report('resume-status',r?'Active: '+r.original_filename:'No resume uploaded.');el('extract').disabled=!r}
-bind('upload','resume-status',async form=>{await api('/api/resumes/base','POST',new FormData(form));form.reset();await resume();report('resume-status','Uploaded.');});
-el('extract').addEventListener('click',async()=>{el('extract').disabled=true;try{const r=await api('/api/facts/extract','POST',{});report('extract-status',r.created+' draft candidates created.');await loadRecords('fact')}catch(err){report('extract-status',err.message)}finally{el('extract').disabled=false}});
-async function loadRecords(kind){const path=kind==='fact'?'facts':'answers', container=el(kind+'-list');const records=await api('/api/'+path);container.replaceChildren();if(!records.length){const p=document.createElement('p');p.textContent='No records yet.';container.append(p)}
- for(const r of records){const card=document.createElement('div');card.className='record';const title=document.createElement('strong');title.textContent=kind==='fact'?r.payload.category:r.payload.question;const meta=document.createElement('small');meta.textContent=r.status+' · revision '+r.revision+' · '+r.source.type+(r.source.locator?' · '+r.source.locator:'')+(r.payload.applicability?' · '+r.payload.applicability:'');const edit=document.createElement('textarea');edit.value=r.payload[kind==='fact'?'text':'answer'];edit.maxLength=2000;edit.setAttribute('aria-label','Correct '+kind);card.append(title,meta,edit);
- for(const decision of ['approved','rejected']){const b=document.createElement('button');b.className=decision==='rejected'?'secondary':'';b.textContent=decision==='approved'?'Approve / update':'Reject';b.onclick=async()=>{b.disabled=true;try{await api('/api/'+path+'/'+r.record_id+'/review','POST',{expected_revision:r.revision,decision,correction:edit.value});await loadRecords(kind);report(kind+'-status','Review saved.')}catch(err){report(kind+'-status',err.message)}finally{b.disabled=false}};card.append(b)}container.append(card)}}
-bind('fact-form','fact-status',async form=>{await api('/api/facts','POST',{category:el('category').value,text:el('fact').value});form.reset();await loadRecords('fact')});
-bind('answer-form','answer-status',async form=>{await api('/api/answers','POST',{question:el('question').value,answer:el('answer').value,applicability:el('applicability').value});form.reset();await loadRecords('answer')});
-function bubble(role,text){const b=document.createElement('div');b.className='bubble '+(role==='You'?'user':'');const strong=document.createElement('strong');strong.textContent=role;const content=document.createElement('div');content.textContent=text;b.append(strong,content);el('chatlog').append(b)}
-async function chatHistory(){const data=await api('/api/chat');el('chatlog').replaceChildren();if(!data.length)bubble('HireQianLiMa','Welcome. Add career preferences and review your career facts to get started.');for(const r of data){bubble('You',r.message);bubble('HireQianLiMa',r.reply)}el('chatlog').scrollTop=el('chatlog').scrollHeight}
-bind('chat-form','chat-status',async form=>{await api('/api/chat','POST',{message:el('message').value});form.reset();await chatHistory()});
-async function health(){const s=await api('/api/status');report('service',s.database+' · '+s.provider+' · '+(s.chat_ready?'Ready':'Configuration needed'));report('chat-mode',s.provider==='offline'?'Offline mode — no API key or external requests.':('OpenAI mode — messages are sent to OpenAI. '+(s.share_profile?'Approved career context sharing enabled.':'Profile sharing disabled.')+' '+(s.share_chat_history?'Prior chat sharing enabled.':'Prior chat stays local.')));if(!s.chat_ready)el('chat-form').querySelector('button').disabled=true}
-for(const [fn,status] of [[loadProfile,'profile-status'],[resume,'resume-status'],[()=>loadRecords('fact'),'fact-status'],[()=>loadRecords('answer'),'answer-status'],[chatHistory,'chat-status'],[health,'service']])fn().catch(e=>report(status,e.message));
-</script></body></html>"""
+<clipPath id="badge">
+  <path d="M298 450 Q298 397 354 361 L584 216 Q630 187 678 214
+           L922 362 Q973 394 973 450 V773 Q973 825 927 859
+           L693 1030 Q649 1061 597 1031 L349 862 Q298 827 298 775Z"/>
+</clipPath>
+<image width="1248" height="1696" clip-path="url(#badge)"
+       href="data:image/png;base64,{b64encode((UI / 'brand.png').read_bytes()).decode('ascii')}"/>
+</svg>"""
