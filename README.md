@@ -1,61 +1,83 @@
-# HireQianLiMaAgent
+<p align="center">
+  <img src="backend/ui/sidebar.png" width="184" alt="HireQianLiMaAgent horse and briefcase logo">
+</p>
 
-Python-first personal job hunter. Phase 1 foundation includes private resume intake, persistent career preferences, reviewed career evidence, answer bank and LangGraph-based local chat.
+<h1 align="center">HireQianLiMa · 千里马</h1>
 
-## Project documentation
+<p align="center">
+  A personal AI job search assistant that turns a job link into a tailored résumé and helps you prepare the application.
+</p>
 
-- [Living product requirements](docs/requirements.md) — scope, stable requirement IDs, acceptance criteria, implementation status and revision history.
-- [Engineering harness](AGENTS.md) — repository-wide agent instructions, security, architecture and quality rules.
-- [Delivery roadmap](docs/roadmap.md) — implementation milestones.
-- [Phase 1 foundation](docs/phase1-foundation.md) — architecture, setup, tests and known limitations.
-- [Resume workflow](docs/resume-workflow.md) — base resume and tailoring design.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/user-guide.md">User guide</a> ·
+  <a href="docs/application-preparation.md">Browser support</a> ·
+  <a href="docs/roadmap.md">Roadmap</a>
+</p>
 
-## Run locally (macOS development)
+## From job link to application review
 
-Python 3.11+ is required; 3.12 is recommended. From the cloned repository:
+Upload your résumé once. HireQianLiMa keeps the original, builds a career profile you can correct, and uses your approved experience to tailor each new draft. Chat stays alongside the posting, résumé preview, or supported application form.
+
+1. **Set up your profile.** Connect a model or start offline. Import a PDF or DOCX and check the extracted details.
+2. **Paste a job link in Agent.** Start with the employer’s posting. If the site requires sign-in, complete it in the dedicated browser and reply **Done**.
+3. **Review your résumé.** Use the original or generate a job-specific PDF of up to two pages. Ask for changes in chat, then confirm accuracy and save.
+4. **Prepare the application.** Approve sharing the selected résumé and answers with the employer. On supported forms, the agent fills recognized fields and asks for missing details.
+5. **Take control.** Review the employer’s form, complete any remaining questions and submit it yourself.
+
+> **You control submission.** A site may receive your data as soon as a field is filled or a file is selected. Preparing a résumé alone never authorizes an upload.
+
+## Quick start
+
+The current release runs locally in a browser. For macOS development, use Python 3.11 or newer. Python 3.12 is recommended.
+
+From the repository root, run
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e '.[test]'
+python -m pip install -e '.[test]'
 test -f .env || cp .env.example .env
 chmod 600 .env
 python -m hireqianlima
 ```
 
-Open http://127.0.0.1:8000. Stop the local service with Ctrl+C. Use `python -m hireqianlima --port 8001` if the default port is in use. The equivalent backend command is `uvicorn backend.main:app --host 127.0.0.1 --port 8000`.
+Open the [local dashboard](http://127.0.0.1:8000). Use Microsoft Edge for browser assistance or install Chromium with `python -m playwright install chromium`. To use a different port, run `python -m hireqianlima --port 8001`.
 
-The default mode needs no model key, cloud account, Docker or external database. SQLite is the primary database for this single-owner application in development and desktop distribution. The private `career.sqlite3` file persists career data and chat; immutable resume files remain separate. No database installation or Docker is required. Leave `DATABASE_URL` unset or blank for normal SQLite use.
+Local profile management works offline. AI résumé writing requires a connected model and may incur provider charges. See [model setup and connection recovery](docs/user-guide.md#model-setup).
 
-The dashboard lets you upload a PDF/DOCX, edit job preferences, extract candidate text lines from the active resume, review/approve or correct career facts and answer-bank drafts, and chat. The agent cannot yet search jobs, tailor documents, fill applications or monitor email.
+## What works today
 
-## Storage and compatibility
+| Capability | Current coverage |
+| --- | --- |
+| Career memory | Review extracted facts, correct your profile and reuse approved answers. |
+| Résumé tailoring | Generate and revise a job-specific draft, preview the PDF and keep saved versions linked to the posting. |
+| Application assistance | Selected Ashby and Greenhouse forms support assisted filling. Workday and iCIMS support is experimental. |
+| Job discovery | Optional searches use configured sources. Coverage depends on access and available providers. |
 
-By default, the database resides at `.private/career.sqlite3` (or `PRIVATE_DATA_DIR/career.sqlite3` when configured). Back up the private data directory with the application stopped, protect the backup and keep it outside Git. A new Mac will need a separately authorized transfer of this directory to carry over local state; Git does not transfer it.
+If an earlier upload cannot be verified, Agent pauses for attachment review. It cannot automatically take over a detached browser session. See [application preparation and limitations](docs/application-preparation.md).
 
-The former PostgreSQL backend is retained only for existing configured environments, not recommended for new installs. To continue using it, install `pip install -e '.[postgres,test]'` and retain the existing private `DATABASE_URL`. The optional Compose file remains for legacy developer use. Do not unset a working PostgreSQL URL unless you intentionally want a separate SQLite database; no automatic migration or deletion occurs. Standard desktop packaging excludes this extra.
+## Privacy and storage
 
-## Optional AI chat and LangSmith
+HireQianLiMa runs as a single-user service on loopback. SQLite stores your workspace locally under `.private/` by default. Keep this directory, browser profiles and `.env` private. The app supports macOS Keychain for remembered model connections.
 
-Offline mode is deterministic and reads the saved local profile; it is not a general LLM. For OpenAI chat explicitly configure `AI_PROVIDER=openai`, a supported `OPENAI_MODEL`, and your own `OPENAI_API_KEY` in .env. Model calls may incur fees; one bounded request per chat turn is attempted, without automatic retries or switching providers. The current message is sent to OpenAI when this mode is enabled. Only if you separately enable `AI_SHARE_PROFILE=true` does it send approved career context, and only `AI_SHARE_CHAT_HISTORY=true` sends recent conversation turns. Never enter secrets in chat.
+Connected AI features can share selected résumé text, career evidence and job descriptions with your provider. LangSmith tracing is optional and off by default. See the [privacy guide](docs/user-guide.md#privacy).
 
-LangSmith is off by default. To opt in, configure `LANGSMITH_API_KEY` and `LANGSMITH_TRACING=true`. Phase 1 sends only the generated run identifier, mode, outcome and duration, with automatic graph/prompt tracing disabled; it never intentionally sends chat messages, resume text or career data in telemetry. The integration is mock-tested, not live-account verified.
+## Development
 
-## Desktop installation (planned)
+The application uses Python, FastAPI, LangGraph, SQLite and Playwright. Native macOS and Windows installers are planned.
 
-A downloadable macOS installer comes first, followed by Windows PC. The future package supplies the local runtime and required application/service dependencies instead of requiring developer tools. Guided first-run setup will handle optional online credentials. No installer has been published or clean-Mac verified. The Python module launcher is implemented and Linux smoke-tested.
-
-## Privacy
-
-The repository is public by design. Real secrets stay in the ignored .env or secure local storage. Resume versions, SQLite records and other sensitive data default to .private/; optionally set PRIVATE_DATA_DIR to a protected external path. PostgreSQL records also contain private data; secure the database and backups. Never commit real data, database dumps, screenshots or raw traces. Local disk permissions are not encryption.
-
-Single-user development is loopback-only; do not expose the API to a LAN or internet. Broader exposure requires authentication, HTTPS, request limits, malware scanning and other hardening. Basic file validation and text extraction are not malware scanning. Review staged changes before committing and rotate exposed secrets.
-
-## Tests
+Run the regression suite in the activated virtual environment.
 
 ```bash
-pip install -e '.[test]'
 python -m unittest discover -s tests -v
 ```
 
-The optional legacy PostgreSQL round-trip test is skipped by default. To run it, install `pip install -e '.[postgres,test]'` and set `HQM_TEST_DATABASE_URL` to a disposable, synthetic-only PostgreSQL database named exactly `hqm_phase1_test`. All other tests require no external services or real credentials.
+See [additional test setup](docs/user-guide.md#tests) for optional browser and database checks.
+
+| Product documentation | Engineering documentation |
+| --- | --- |
+| [User guide](docs/user-guide.md) | [Engineering guidelines](AGENTS.md) |
+| [Résumé workflow](docs/resume-workflow.md) | [Living requirements](docs/requirements.md) |
+| [Job discovery](docs/phase2-discovery.md) | [Foundation and storage](docs/phase1-foundation.md) |
+| [Application preparation](docs/application-preparation.md) | [Delivery roadmap](docs/roadmap.md) |
