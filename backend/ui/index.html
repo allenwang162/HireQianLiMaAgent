@@ -13,20 +13,35 @@
 </a>
 <nav aria-label="Workspace">
 <a href="#agent"><i data-icon="chat"></i>Agent</a>
-<a href="#applications"><i data-icon="history"></i>Application history</a>
+<ol id="journey" aria-label="Application progress">
+<li>Get started</li>
+<li>Tailor resume</li>
+<li>Autofill application</li>
+<li>Review &amp; submit</li>
+</ol>
+<details id="more-tools"><summary>Settings</summary>
+<a href="#models"><i data-icon="gear"></i>Model setup<span id="model-dot" hidden></span></a>
 <a href="#resume"><i data-icon="file"></i>Resume import<i id="resume-check" data-icon="check" hidden></i></a>
 <a href="#profile"><i data-icon="sliders"></i>Preferences</a>
-<a href="#models"><i data-icon="gear"></i>Model setup<span id="model-dot" hidden></span></a>
-<details id="more-tools"><summary>More tools</summary>
-<a href="#discovery"><i data-icon="compass"></i>Job discovery</a>
-<a href="#apply"><i data-icon="case"></i>Apply Workspace</a>
 <a href="#chat"><i data-icon="chat"></i>Career memory</a>
-<a href="#evidence"><i data-icon="layers"></i>Career evidence</a>
-<a href="#answers"><i data-icon="book"></i>Answer bank</a>
+<button class="plain" id="activity-open"><i data-icon="history"></i>Activity log</button>
 </details>
 </nav>
 <div class="local"><i data-icon="lock"></i>Private workspace</div>
 </aside>
+<dialog id="activity-log" aria-labelledby="activity-title">
+<div class="row"><h2 id="activity-title">Activity log</h2><button class="plain" id="activity-close">Close</button></div>
+<p>Stored locally · Latest 10,000 events · Times shown in your time zone</p>
+<div class="row">
+<input type="search" id="activity-search" aria-label="Search activity" placeholder="Search action, result or run ID">
+<select id="activity-source" aria-label="Event source"><option value="">All sources</option><option>agent</option><option>browser</option><option>system</option></select>
+<select id="activity-level" aria-label="Event level"><option value="">All levels</option><option>warning</option><option>error</option><option>info</option></select>
+<button id="activity-refresh">Refresh</button><button class="secondary" id="activity-export">Export JSON</button>
+</div>
+<p role="status" id="activity-count"></p>
+<div id="activity-scroll"><table><thead><tr><th>Time</th><th>Source</th><th>Action</th><th>Result</th><th>Duration</th><th>Run ID</th></tr></thead><tbody id="activity-rows"></tbody></table></div>
+<button class="plain" id="activity-more" hidden>Show more</button>
+</dialog>
 <div class="shell">
 <header><button class="plain" id="menu" aria-label="Toggle navigation" aria-expanded="false"><i data-icon="menu"></i></button>
 <span id="crumb">Workspace</span><a id="service" role="status" href="#models">Checking model…</a></header>

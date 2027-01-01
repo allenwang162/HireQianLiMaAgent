@@ -64,19 +64,59 @@ VISIBLE = r"""() => {
    if(!req)return false;
    description=blocks.map(e=>e.innerText.trim()).join('\n\n');
  }
- if(location.hostname==='huntington.wd12.myworkdayjobs.com' && !company &&
-    /\bHuntington\b/i.test(description) && first('[data-automation-id=requisitionId]')){
+ const workday=location.hostname.endsWith('.myworkdayjobs.com');
+ let options=[];
+ if(workday){
+   title=text('[data-automation-id=jobPostingHeader]')||text('[data-job-title],main h2,[itemprop=title]')||title;
+   description=description||text('[itemprop=description],[data-automation-id=jobDescription]');
+   const norm=x=>String(x||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();
+   const key=x=>norm(x).replace(/^(?:[0-9]+ )?(?:the )?/,'').replace(/ (?:inc|llc|corporation|corp|limited|ltd)$/,'').trim();
+   const content=' '+norm(description)+' ';
+   const corroborates=x=>key(x).length>=3 && content.includes(' '+key(x)+' ');
+   const names=[];
    for(const script of document.querySelectorAll('script[type="application/ld+json"]')){
-     let data;
-     try {data=JSON.parse(script.textContent)} catch {continue}
-     if(data.title?.trim()===title && /^(?:\d+ )?(?:The )?Huntington National Bank$/i.test(data.hiringOrganization?.name||'')){
-       company='Huntington National Bank';
+     let root;
+     try {root=JSON.parse(script.textContent)} catch {continue}
+     for(const data of [root].flatMap(x=>x?.['@graph']||x)){
+       if(!data||!title||norm(data.title)!==norm(title))continue;
+       const name=data.hiringOrganization?.name;
+       if(typeof name!=='string'||!name.trim()||name.length>180)continue;
+       const id=data.identifier?.value;
+       if(id && req && norm(id)!==norm(req.split(/\s+/).pop()))return {state:'IDENTITY_MISMATCH'};
+       names.push(name.trim().replace(/^\d+\s+(?:The\s+)?/i,''));
      }
    }
+   const brand=decodeURIComponent(location.pathname.split('/').find(x=>/careers?(_site)?$/i.test(x))||'')
+      .replace(/[_-]careers?(_site)?$/i,'').replace(/_/g,' ');
+   // Site slugs omit punctuation. Keep the spelling from visible employer copy.
+   const words=norm(brand).split(' ');
+   const publicCopy=description+' '+text('[data-automation-id=jobSidebar]')+' '+text('[data-automation-id=headerTitle]');
+   const visibleBrand=words.length>=2 && words.length<=10 && words.every(w=>w.length>=2) ?
+     publicCopy.match(new RegExp('\\b'+words.join('(?:[ ,.-]+(?:&|and)\\s+|[ ,.-]+)')+'\\b','i'))?.[0]:'';
+   const explicit=text('[data-company],[data-automation-id=companyName],[itemprop=hiringOrganization]');
+   if(!explicit && /^(?:logo|search for jobs|company logo)$/i.test(company.trim()))company='';
+   const choices=[...new Set([...names,explicit,company,brand].filter(Boolean))];
+   for(const name of choices){
+     const match=names.some(n=>key(n)===key(name));
+     const site=key(brand)===key(name)&&key(name).length>=4;
+     if((match||site)&&corroborates(name))options.push(name);
+     else if(match&&explicit&&key(explicit)===key(name))options.push(name);
+     else if(match&&key(name).split(' ').length>=3&&
+       norm(description).split(' ').includes(key(name).split(' ')[0])&&
+       key(name).split(' ')[0]===location.hostname.split('.')[0])options.push(name);
+   }
+   if(names.length&&explicit&&!names.some(n=>key(n)===key(explicit)))return {state:'IDENTITY_MISMATCH'};
+   if(visibleBrand && !explicit && !options.length)options.push(visibleBrand);
+   if(options.length)company=options[0];
+   else if(names.length||!explicit)company='';
+   if(new Set(options.map(key)).size>1)company='';
  }
  const controls=Array.from(scope.querySelectorAll('a,button,[role=button]')).filter(e=>visible(e)&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&/^(?:apply(?: now| for this job| for this position)?|easy apply)$/i.test(e.innerText.trim()));
  const apply=controls[0];
- if((location.hostname.endsWith(".myworkdayjobs.com")&&!req)||!company||!title||!description||!apply||description.length<30)return false;
+ if(workday&&title&&req&&description.length>=30&&apply&&!company)
+   return {state:'EMPLOYER_UNVERIFIED',title,options,req,description,location:text('[data-location],[data-automation-id=locations]'),
+     pay:text('[data-salary],[data-automation-id=compensation]'),label:apply.innerText.trim(),href:apply.getAttribute('href')||''};
+ if((workday&&!req)||!company||!title||!description||!apply||description.length<30)return false;
  return {state:'POSTING',title,company,description,req,location:text('[data-location],[data-automation-id=locations]'),
  pay:text('[data-salary],[data-automation-id=compensation]'),label:apply.innerText.trim(),href:apply.getAttribute('href')||''};
 }"""
@@ -132,16 +172,166 @@ class JobBrowser:
         self.root = root / "browser_profiles" / "job-resolution"
         self.driver = self.context = None
         self.pages = {}
+        self.tab_choices = {}
         self.human = set()
+        self.owner_tabs = {}
         self.login_pages = {}
+        self.registration = {}
+        self.blocked_auth = set()
+        self.write_blocks = {}
+        self.drafts = {}
+        self.registration_status = {}
+        self.activity = None
         self.timeout = 12000
         self.upload = None
+        self.interpret = None
 
     async def close(self):
         if self.context:
             await self.context.close()
         if self.driver:
             await self.driver.stop()
+
+    def give_control(self, thread, page, posting):
+        """Only an explicit handoff grants native Workday traffic on this tab."""
+        origin = urlsplit(posting)
+        if (self.pages.get(thread) is not page or page.is_closed() or self.upload
+                or origin.scheme != "https" or not origin.hostname.endswith(".myworkdayjobs.com")
+                or urlsplit(page.url)[:2] != origin[:2]):
+            return False
+        self.human.add(page)
+        self.owner_tabs[page] = (thread, origin[:2])
+        return True
+
+    def resume_control(self, thread):
+        for page, (owner, _) in list(self.owner_tabs.items()):
+            if owner == thread:
+                self.owner_tabs.pop(page, None)
+                self.human.discard(page)
+                self.end_registration(page)
+
+    def workday_session(self, page, dest):
+        """Normal first-party traffic for the pinned Workday tab in either mode."""
+        lease = self.owner_tabs.get(page)
+        if lease and page in self.human:
+            thread, origin = lease
+        else:
+            draft = self.drafts.get(page)
+            if not draft:
+                return False
+            thread, origin = draft.thread, draft.source[:2]
+            from backend.workday_control import application_scope
+            scope = application_scope(draft.source.path)
+            if not scope or scope != application_scope(urlsplit(page.url).path):
+                return False
+        return (self.pages.get(thread) is page and origin[0] == "https"
+                and dest.hostname.endswith(".myworkdayjobs.com")
+                and urlsplit(page.url)[:2] == origin == dest[:2])
+
+    def end_registration(self, page):
+        self.registration.pop(page, None)
+        self.blocked_auth.discard(page)
+        self.registration_status.pop(page, None)
+
+    async def owner_login(self, page, ats_url):
+        verified = public_url(ats_url)
+        if (page not in self.human or not verified.hostname.endswith(".myworkdayjobs.com")
+                or urlsplit(page.url)[:2] != verified[:2]):
+            return False
+        # Keep the gesture in a document-local closure. Never inspect input values.
+        handle = await page.evaluate_handle("""() => {
+          let until = 0, clicked = false;
+          document.addEventListener('click', e => {
+            const button = e.target.closest?.('[data-automation-id=createAccountSubmitButton],button,[role=button]');
+            if (!e.isTrusted || !button?.getClientRects().length) return;
+            const specific = button.matches('[data-automation-id=createAccountSubmitButton]');
+            const passwords = [...document.querySelectorAll('input[type=password]')].filter(
+              el=>el.getClientRects().length && getComputedStyle(el).visibility==='visible'
+            );
+            if (passwords.length && (specific ||
+                (passwords.length >= 2 && /^create account$/i.test(button.innerText.trim())))) {
+              clicked = true;
+              until = performance.now()+8000;
+            }
+          }, true);
+          return consume => {
+            if (!consume) return clicked && performance.now()>=until;
+            const ok = performance.now()<until;
+            until=0;
+            return ok;
+          };
+        }""")
+        self.blocked_auth.discard(page)
+        self.registration_status.pop(page, None)
+        self.registration[page] = (verified, handle)
+        page.once("close", lambda *_: self.end_registration(page))
+        return True
+
+    def registration_event(self, page, result):
+        self.registration_status[page] = result
+        if self.activity:
+            thread = next((key for key, value in self.pages.items() if value is page), None)
+            self.activity.record("browser", "registration", result, thread,
+                                 level="info" if result == "allowed" else "warning")
+
+    async def login_signal(self, page):
+        active = self.registration.get(page)
+        if not active:
+            return ""
+        if page in self.registration_status:
+            return self.registration_status[page]
+        try:
+            if await active[1].evaluate("check => check(false)"):
+                return "no_request"
+        except Exception:
+            return "document_changed"
+        return "other" if page in self.blocked_auth else ""
+
+    async def registration_allowed(self, page, r, u):
+        active = self.registration.get(page)
+        if not active or page not in self.human or r.method != "POST":
+            return False
+        verified, handle = active
+        registration = bool(re.search(r"/(?:register|registration|createAccount)/?$", u.path, re.I))
+        def denied(reason):
+            if registration and self.registration.get(page) is active:
+                self.registration_event(page, reason)
+            return False
+        if u[:2] != verified[:2]:
+            return denied("destination")
+        if urlsplit(page.url)[:2] != verified[:2]:
+            return denied("page_origin")
+        if r.frame != page.main_frame:
+            return denied("frame")
+        if r.redirected_from:
+            return denied("redirect")
+        if u.query:
+            return denied("query")
+        tenant = re.escape(verified.hostname.partition(".")[0])
+        site = re.match(r"/(?:[a-z]{2}-[A-Z]{2}/)?([\w-]+)/job/", verified.path)
+        if not site:
+            return denied("site")
+        # Workday's candidate client posts an encoded form relative to the
+        # locale and career site. Never inspect the form body or session token.
+        career_site = re.escape(site[1])
+        # An empty locale can leave a second slash after the verified origin.
+        if re.fullmatch(rf"/(?:(?:[a-z]{{2}}-[A-Z]{{2}})?/)?{career_site}/register", u.path):
+            media_type = r.headers.get("content-type", "").partition(";")[0].strip().lower()
+            if media_type != "application/x-www-form-urlencoded" or r.resource_type not in {"xhr", "fetch"}:
+                return denied("format")
+        elif not re.fullmatch(
+            rf"/wday/cxs/{tenant}/{re.escape(site[1])}/(?:register|registration|createAccount|account/create|candidateAccount|account)/?",
+            u.path, re.I,
+        ):
+            return denied("site")
+        try:
+            clicked = await handle.evaluate("consume => consume(true)")
+        except Exception:
+            return denied("document_changed")
+        if not clicked or self.registration.get(page) is not active or page not in self.human:
+            return denied("gesture")
+        self.registration_event(page, "allowed")
+        return True
 
     async def route(self, route):
         r = route.request
@@ -154,6 +344,18 @@ class JobBrowser:
             if r.method in ("GET", "HEAD", "OPTIONS"):
                 return await route.continue_()
             page = r.frame.page
+            if self.workday_session(page, u):
+                # Never parse normal application traffic. Only gate an agent file
+                # transfer while it is active and keep the final-action backstop.
+                if re.search(r"submit|finalize|finishapplication", u.path, re.I):
+                    return await route.abort()
+                if self.upload and r.headers.get("content-type","").startswith("multipart/form-data"):
+                    if not self.upload.permits(page, r):
+                        return await route.abort()
+                return await route.continue_()
+            if page in self.registration and r.method == "POST":
+                if await self.registration_allowed(page, r, u):
+                    return await route.continue_()
             # Human login traffic only on recognized auth pages, never arbitrary job mutations.
             if (
                 page in self.human
@@ -162,6 +364,7 @@ class JobBrowser:
                 and (
                     u.hostname in LINKEDIN or u.hostname.endswith(".myworkdayjobs.com")
                 )
+                and not re.search(r"register|registration|account", u.path, re.I)
                 and re.search(
                     r"/(?:login|checkpoint|uas|auth|challenge|captcha|signin|authenticate)(?:/|$)",
                     u.path,
@@ -185,8 +388,35 @@ class JobBrowser:
                 )
             ):
                 return await route.continue_()
+            draft = self.drafts.get(page)
+            if draft and self.pages.get(draft.thread) is page and draft.permits(page, r):
+                return await route.continue_()
             if self.upload and self.upload.permits(page, r):
                 return await route.continue_()
+            if u.hostname.endswith(".myworkdayjobs.com") and u.hostname == urlsplit(page.url).hostname:
+                thread = next((key for key, value in self.pages.items() if value is page), None)
+                if thread and "/apply" in urlsplit(page.url).path:
+                    path = u.path.lower()
+                    reason = ("ATTACHMENT" if "scanfile" in path or "upload" in path else
+                              "LOOKUP" if "/values/" in path else
+                              "DRAFT" if "/jobapplication/" in path or "/applications" in path else "OTHER")
+                    if reason in {"ATTACHMENT", "DRAFT"}:
+                        self.write_blocks[thread] = reason
+                    if self.activity:
+                        self.activity.record("browser", "WORKDAY_WRITE", reason, thread, level="warning")
+                        if reason in {"ATTACHMENT", "DRAFT"}:
+                            # Only fixed operation names. Never record IDs, query or request data.
+                            if reason == "DRAFT":
+                                detail = getattr(draft, "reason", None) or "DRAFT_UNBOUND"
+                                self.activity.record("browser", "WORKDAY_WRITE", detail, thread, level="warning")
+                            leaf = path.rstrip("/").rsplit("/", 1)[-1]
+                            if leaf not in {"scanfile", "attachments", "resume", "contactinformation",
+                                            "parse", "upload", "save", "validate", "jobapplication"}:
+                                leaf = "unknown"
+                            method = r.method if r.method in {"PATCH","PUT","POST","DELETE"} else "OTHER"
+                            self.activity.record("browser", "BLOCKED_" + method, leaf, thread, level="warning")
+            if page in self.registration and r.method == "POST" and u.hostname == urlsplit(page.url).hostname:
+                self.blocked_auth.add(page)
         except Exception:
             pass
         await route.abort()
@@ -218,7 +448,7 @@ class JobBrowser:
         await self.context.route("**/*", self.route)
         await self.context.route_web_socket("**/*", lambda ws: ws.close())
         await self.context.add_init_script("""document.addEventListener('keydown',e=>{
-          if(e.key==='Enter' && !document.querySelector('input[type=password]')){
+          if(e.key==='Enter' && !e.target.matches('textarea,[contenteditable=true]') && !document.querySelector('input[type=password]')){
             e.preventDefault();e.stopImmediatePropagation();
           }
         },true);
@@ -247,6 +477,8 @@ class JobBrowser:
             if not page:
                 page = await context.new_page()
             self.pages[thread] = page
+        self.resume_control(thread)
+        self.end_registration(page)
         self.human.discard(page)
         self.login_pages.pop(page, None)
         await page.bring_to_front()
@@ -272,6 +504,7 @@ class JobBrowser:
 
     async def follow(self, page, button, condition):
         # Apply can open a popup, navigate in place or display a modal.
+        previous_url = page.url
         popup = asyncio.create_task(page.wait_for_event("popup", timeout=self.timeout))
         rendered = asyncio.create_task(
             page.wait_for_function(condition, timeout=self.timeout)
@@ -292,6 +525,10 @@ class JobBrowser:
                 rendered.result()
                 target = page
             public_url(target.url)
+            if self.activity and (target is not page or target.url != previous_url):
+                thread = next((k for k, v in self.pages.items() if v is page), None)
+                self.activity.record("browser", "TAB_SELECTION",
+                                     "TAB_POPUP" if target is not page else "TAB_REDIRECT", thread)
             return target
         finally:
             for task in (popup, rendered):
@@ -319,6 +556,12 @@ class JobBrowser:
                     await page.wait_for_function(VISIBLE, timeout=self.timeout)
                 ).json_value()
                 actual = public_url(page.url)
+                if data["state"] == "EMPLOYER_UNVERIFIED":
+                    state["ai_available"] = bool(data["options"])
+                if data["state"] == "EMPLOYER_UNVERIFIED" and self.interpret and data["options"]:
+                    name = await self.interpret(data)
+                    if name in data["options"]:
+                        data.update(state="POSTING", company=name)
                 trace(page.url, await page.title(), data["state"], start)
                 if data["state"] != "POSTING":
                     if data["state"] in ("LOGIN_REQUIRED", "CAPTCHA_REQUIRED"):

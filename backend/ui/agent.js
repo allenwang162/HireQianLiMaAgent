@@ -12,13 +12,15 @@ const assistant=(()=>{
   log.append(line);log.scrollTop=log.scrollHeight;
  }
  const tabs=el('viewer-tabs'),alternate=el('alternate');
+ let browserSession;
  let generation=0,preparing=false,postingImage,viewerTitle;
  function resetViewer(){
-  generation++;tabs.replaceChildren();tabs.hidden=true;
+  browserSession=null;generation++;tabs.replaceChildren();tabs.hidden=true;
   alternate.replaceChildren();alternate.hidden=true;stage.hidden=false;
   log.querySelectorAll('.document-card,.browser-card').forEach(n=>n.remove());
  }
  function manualControl(){
+  journey(3);
   actions();generation++;
   log.querySelector('.browser-card')?.remove();
   [...tabs.children].find(b=>b.textContent==='Application')?.remove();
@@ -44,6 +46,28 @@ const assistant=(()=>{
   for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.textContent===name));
   stage.hidden=name!=='Resume';alternate.hidden=!stage.hidden;alternate.replaceChildren();
   report('viewer-title',name==='Resume'?viewerTitle:name);
+  if(name==='Agent Browser'){
+   const session=browserSession;
+   const status=queueNode('p','Checking the Workday tab…'),img=document.createElement('img');
+   img.alt='Live Workday preview';img.hidden=true;alternate.append(status,img);
+   const refresh=async()=>{
+    if(token!==generation||session!==browserSession||current!=='agent')return;
+    if(session.owner||session.status==='PRIVATE'){
+     status.textContent='Preview paused for privacy. Use the dedicated browser, then return here.';return;
+    }
+    try{
+     if(!document.hidden){
+      const frame=await session.call('frame');
+      if(token!==generation)return;
+      img.hidden=!frame.image;
+      if(frame.image)img.src='data:image/jpeg;base64,'+frame.image;
+      status.textContent=frame.image?'Live Workday view · Use Take control to interact.':'Private browser step. Take control to continue.';
+     }
+    }catch{img.hidden=true;status.textContent='Preview paused. Return to the same Workday tab and select Continue.';return}
+    setTimeout(refresh,2000);
+   };
+   refresh();
+  }
   if(name==='Posting'){
    alternate.append(queueNode('h2',job.title),queueNode('p',job.company));
    const source=postingLink(job.url);if(source)alternate.append(source);
@@ -165,6 +189,7 @@ const assistant=(()=>{
   return ()=>Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()]));
  }
  async function onboarding(){
+  journey(0);
   if(!setup.model_choice){
    say('Choose a model or start offline.');actions(['Model setup',()=>navigate('models')]);return;
   }
@@ -212,11 +237,12 @@ const assistant=(()=>{
   await home();
  }
  function empty(){
+  journey(1);
   postingImage=null;focus={base:setup.resume.id};job=offer=preview=null;turns=[];actions();
   el('fresh-job').hidden=true;
   panel('Job preview',queueNode('h2','Which job interests you?'),
    queueNode('small','Base resume · '+setup.resume.original_filename));
-  say('Paste a job link, or send “Tailor my resume and auto apply for me” with the link. I’ll pause for review before sharing anything with the employer.');
+  say('Paste a job link here. I’ll check the posting and ask whether to tailor your resume. You’ll review it before anything goes to the employer.');
  }
  async function home(){
   const note=el('tailor-note');
@@ -241,7 +267,10 @@ const assistant=(()=>{
    if(!version||version.base!==focus.base)return showJob();
    const ext=Object.keys(version.checksums).includes('pdf')?'pdf':'docx';
    const response=await fetch('/api/apply/files/'+version.id+'.'+ext);
-   if(!response.ok)throw Error('The saved file is unavailable. Check Application history.');
+   if(!response.ok){
+    actions(['View application history',()=>navigate('applications')]);
+    throw Error('The saved file is unavailable. Check Application history.');
+   }
    panel('Saved resume');documentURL=URL.createObjectURL(await response.blob());display(documentURL,ext);
    return ready();
   }
@@ -255,17 +284,140 @@ const assistant=(()=>{
  function resolution(result,continueWith){
   if(!result.thread||result.status==='RESOLVED')return false;
   actions();
+  const applying=['OPEN_APPLICATION','CLASSIFY_FORM','AUTOFILL','REVIEW_READY'].includes(result.step);
+  journey(result.status==='REVIEW_READY'?3:applying?2:1);
+  const takeover=(resume,...extra)=>['Take control',async()=>{
+   const base='/api/apply/resolution/'+result.thread;
+   const focused=await api(base+'/focus','POST',{});
+   if(focused?.watching){
+    const token=generation;
+    const active=()=>token===generation&&question?.resume===resume&&current==='agent'&&!working;
+    let previous='',fallback;
+    const messages={
+     write_blocked:'I blocked a Workday draft or attachment request. Don’t retry Continue or upload again. Check Candidate Home in a separate tab for the existing draft and attachment.',
+     other:'I blocked a Workday request outside the recognized registration routes. I can’t tell whether it affects sign-in.',
+     no_request:'I saw Create Account clicked, but no recognized registration request followed. Check the form for validation messages.',
+     document_changed:'Workday changed pages. Select Continue so I can check the new page before you take control again.',
+     gesture:'I blocked registration because I couldn’t verify a recent Create Account click. Check for a confirmation email before retrying.',
+     destination:'I blocked registration because the request went to a different site.',
+     page_origin:'I blocked registration because this tab left the verified Workday site.',
+     frame:'I blocked registration because it came from an embedded frame.',
+     redirect:'I blocked registration because the request was redirected.',
+     query:'I blocked registration because the registration URL included unexpected query parameters.',
+     site:'I blocked registration because its path didn’t match the verified career site.',
+     format:'I blocked registration because Workday used an unexpected request format.',
+     allowed:'I allowed the registration request. Check Workday and your email for confirmation before retrying. Select Continue once signed in.'
+    };
+    const check=async()=>{
+     if(!active())return;
+     try{
+      const state=await api(base+'/login-status','POST',{});
+      if(!active()||!state.active)return;
+      if(state.signal!==previous&&messages[state.signal])say(messages[state.signal]);
+      if(state.signal==='write_blocked'){
+       actions();
+       question=null;
+       return;
+      }
+      if(state.signal==='allowed'&&fallback){
+       fallback.remove();
+       fallback=null;
+      }
+      if(!fallback&&focused.posting&&['destination','page_origin','frame','redirect','query','site','format','gesture','no_request'].includes(state.signal)){
+       const link=postingLink(focused.posting);
+       if(link){
+        link.textContent='Open official posting ↗';
+        fallback=queueNode('p','Check your email first. If needed, register in a separate tab, then sign in here in the dedicated Workday window and select Continue. ');
+        fallback.append(link);
+        log.append(fallback);
+        log.scrollTop=log.scrollHeight;
+       }
+      }
+      previous=state.signal;
+      setTimeout(check,2500);
+     }catch{}
+    };
+    setTimeout(check,2500);
+   }
+   if(focused?.recovered){
+    const state=focused.recovered;
+    if(state==='PRIOR'){
+     actions();question=null;say('Candidate Home shows a prior application for this requisition. I stopped.');return;
+    }
+    if(['ALREADY_APPLIED','CLOSED'].includes(state)){
+     actions();question=null;
+     say(state==='CLOSED'?'Workday reports this job is closed.':'Workday reports you already applied. I stopped.');
+     return;
+    }
+    const hints={
+     LOGIN_REQUIRED:'Sign in directly in the dedicated browser. Open the existing application, then select Continue here.',
+     CAPTCHA_REQUIRED:'Complete the verification in the browser and open your existing draft before continuing.',
+     HOME_LOGIN:'Candidate Home requires sign-in. Sign in directly in Workday and check for this requisition before starting another application.',
+     DRAFT_FOUND:'Candidate Home lists this exact role as in progress. Open that draft in the same tab and choose Continue here.',
+     CHOICES:'Workday is offering application methods. I couldn’t confirm an existing draft. Check Candidate Home before starting a new application.',
+     CHECK_FILE:'I found the upload step but couldn’t verify the earlier PDF. Check the saved attachment before trying again.',
+     ATTACHED:'I see Resume.pdf. Confirm it’s your approved version before continuing.',
+     FORM:'I found the application form. Select Continue to recheck and fill known fields.',
+     PAGE_ERROR:'Workday reported a page error. Check the existing draft before retrying.'
+    };
+    say(hints[state]||'I couldn’t verify an existing draft. Check the open Workday tab before continuing.');
+   }else say('You’re in control. When you finish this step, select Continue or reply “Done”.');
+   if(report?.question)say(report.question.posting_only?'Continue remembers your edit for this posting only.':'Continue remembers your edited profile link for future applications.');
+   actions(['Continue',resume],...extra);
+   question={resume};
+  }];
   const report=result.review;
-  const text=[result.message||'Check the employer tab.',report?.fields?.length?'Checked '+report.fields.join(', ')+'.':'',...(report?.remaining||[])].filter(Boolean).join(' ');
+  if(result.browser_job){
+   const {company,title,req}=result.browser_job;
+   const step=report?.step||({LOGIN_REQUIRED:'Sign in',CAPTCHA_REQUIRED:'Verification',REVIEW_READY:'Review'}[result.status]||'Check application');
+   say('Agent Browser · '+company+' · '+title+' · '+req+' · '+step);
+  }
+  const text=[report?.step?'Workday · '+report.step+'.':'',result.message||'Check the employer tab.',report?.reused?.length?'Used saved answers for '+[...new Set(report.reused)].join(', ')+'.':'',report?.fields?.length?'Checked '+report.fields.join(', ')+'.':'',...(report?.remaining||[])].filter(Boolean).join(' ');
   const details=queueNode('details','');
   details.append(queueNode('summary','Resolution trace'));
+  if(result.route_shape)details.append(queueNode('p','Agent Browser path · '+result.route_shape));
   for(const row of result.trace||[])details.append(queueNode('p',row.step+' · '+row.observed+' · '+row.duration_ms+' ms · '+row.url));
-  panel(result.status.replaceAll('_',' '),queueNode('p',text),details);
+  const title={LOGIN_REQUIRED:'Sign in',CAPTCHA_REQUIRED:'Verification needed',FORM_HELP:'Check the form',
+   FIELD_HELP:'Check this field',UNKNOWN_QUESTION:'Your answer',REVIEW_READY:'Review your application'};
+  panel(title[result.status]||result.status.replaceAll('_',' '),queueNode('p',text),details);
   const q=report?.question;
+  if(q?.items?.length&&result.status==='UNKNOWN_QUESTION'){
+   const items=q.items;
+   const send=async(action,answer='')=>{
+    const next=await api('/api/apply/resolution/'+result.thread+'/answer','POST',{token:q.token,action,answer});
+    if(action==='remember')say('I saved the marked preferences. Other answers apply only here.');
+    if(action==='once')say('I used those answers for this application only.');
+    resolution(next,continueWith);
+   };
+   const skip=['Skip for now',()=>send('skip')];
+   const check=()=>send('checked');
+   const intro=(report.step||'Application')+' · '+items.length+' question'+(items.length===1?'':'s');
+   const prompt=items.map((item,i)=>(i+1)+'. '+item.label+(item.reusable?' (preference)':'')).join('\n');
+   say(intro+'\n'+prompt+'\nAnswer in order, for example '+items.map((_,i)=>i%2?'no':'yes').join(', ')+'.');
+   const review=text=>{
+    const words=text.trim().toLowerCase().replace(/[.!]$/,'').split(/[,\s]+/);
+    const answers=/^(yes|no) to all[.!]?$/i.test(text.trim())?items.map(()=>words[0]):words;
+    if(answers.length!==items.length||answers.some(v=>!['yes','no'].includes(v))){
+     say('Please give one Yes or No per question, in order.');return;
+    }
+    const value=answers.join(',');
+    say(items.map((item,i)=>item.label+' '+answers[i]).join('\n'));
+    actions(['Fill once',()=>send('once',value)],
+      ...(items.some(item=>item.reusable)?[['Fill and remember preferences',()=>send('remember',value)]]:[]),
+      takeover(check),skip);
+    question={reply:review,skip:skip[1]};
+   };
+   actions(...(items.length===1?[['Yes',()=>review('yes')],['No',()=>review('no')]]:[]),takeover(check),skip);
+   question={reply:review,skip:skip[1]};
+   return true;
+  }
   if(q&&result.status==='UNKNOWN_QUESTION'){
    const send=async(action,answer='')=>{
     const next=await api('/api/apply/resolution/'+result.thread+'/answer','POST',{token:q.token,action,answer});
-    say(action==='checked'?'Checked your edit.':action==='skip'?'Left for manual review.':action==='once'?'Filled once.':'Filled and remembered '+(q.posting_only?'for this posting only.':'for future matching questions.'));
+    if(action==='remember_edit')say(next.edit_remembered?
+      (q.posting_only?'Remembered for this posting only.':'I’ll reuse that link for matching questions.'):
+      'I checked the field but couldn’t verify a manual edit. I didn’t save its value.');
+    else say(action==='checked'?'Checked your edit.':action==='skip'?'Left for manual review.':action==='once'?'Filled once.':'Filled and remembered '+(q.posting_only?'for this posting only.':'for future matching questions.'));
     resolution(next,continueWith);
    };
    const skip=['Skip for now',()=>send('skip')];
@@ -280,28 +432,74 @@ const assistant=(()=>{
     },skip:skip[1]};
    };
    say([...report.remaining,q.label+'?',q.posting_only?'Enter an annual amount in digits.':'Paste a public HTTPS profile link.'].join(' '));
-   say('If you filled it in the browser, reply “Done”.');
-   actions(skip);question={reply:text=>/^done[.!]?$/i.test(text)?send('checked'):review(text),skip:skip[1]};
+   say('If you edit this field in the browser, “Done” remembers your edit '+(q.posting_only?'for this posting only.':'for matching questions on future applications.'));
+   const check=()=>send('remember_edit');
+   actions(takeover(check,['Use once',()=>send('checked')],skip),skip);
+   question={reply:text=>/^(done|continue)[.!]?$/i.test(text)?check():review(text),skip:skip[1]};
    return true;
   }
   say(text);
+  if(result.status==='REVIEW_READY'&&result.ats==='workday'){
+   say('Check your answers and attachment in Workday. Only you can submit.');
+   actions(['Take control',async()=>{
+    await api('/api/apply/resolution/'+result.thread+'/focus','POST',{});
+    actions();say('You’re in control. Nothing was submitted by QianLiMa.');
+   }]);
+   return true;
+  }
   if(['HOST_UNAVAILABLE','ACCESS_BLOCKED'].includes(result.status)&&job){
    const link=postingLink(job.url);if(link)stage.append(link);
    actions(['Review and retry',ready]);
   }
   if(result.resumable){
-   const resume=async()=>{
+   const resume=async(choice,retry=false)=>{
     busy.lastElementChild.textContent='Rechecking the same job…';
-    const next=await api('/api/apply/resolution/'+result.thread+'/resume','POST',{});
+    const next=await api('/api/apply/resolution/'+result.thread+'/resume','POST',retry?{retry_empty:true}:typeof choice==='string'?{choice}:{});
+    if(next.tab_help){
+     say(next.tab_help==='TAB_PINNED'?'Return to the original application tab. I won’t move an attachment or answers between drafts.':'Which verified application tab should I use? The numbers follow Agent Browser creation order. If unsure, close extra drafts after preserving any edits, then choose Continue.');
+     actions(...(next.tabs||[]).map(t=>['Use tab '+t.number,()=>resume(t.id)]),['Continue',()=>resume()]);question={resume};return;
+    }
     if(!resolution(next,continueWith))await continueWith(next);
    };
-   say('When you’re ready, reply “Done” or select Resume. Keep passwords and codes in the browser.');
-   actions(['Resume',resume]);
+   if(result.recover_tab){
+    say('The browser restarted after a file transfer. Let’s check Candidate Home before continuing.');
+    actions(['Check existing draft',takeover(resume)[1]]);
+    return true;
+   }
+   if(report?.retry_empty){
+    actions(['Upload approved PDF once',()=>resume(null,true)],takeover(resume));
+    question={resume};return true;
+   }
+   if(result.status==='LOGIN_REQUIRED'&&result.ats==='workday'){
+    say('Sign in in the Workday window. Keep your password and verification codes out of chat.');
+    actions(['Sign in to Workday',takeover(resume)[1]],['Continue',resume]);
+    question={resume};return true;
+   }
+   say('Take control to finish this step. Keep passwords and codes in the browser.');
+   actions(takeover(resume),['Continue',resume]);
    question={resume};
   }
   return true;
  }
+ function postingView(url,thread=''){
+  const token=generation,img=document.createElement('img');
+  img.hidden=true;img.alt='Live employer posting';img.style.width='100%';stage.append(img);
+  const refresh=async()=>{
+   if(token!==generation||current!=='agent')return;
+   try{
+    if(!document.hidden){
+     const frame=await api('/api/apply/posting-view','POST',{url,thread});
+     if(token!==generation)return;
+     img.hidden=!frame.image;
+     if(frame.image)img.src='data:image/jpeg;base64,'+frame.image;
+    }
+   }catch{img.hidden=true}
+   setTimeout(refresh,1300);
+  };
+  refresh();
+ }
  async function inspect(posting,request,resolved){
+  journey(1);
   busy.lastElementChild.textContent='Checking the posting…';
   const link=postingLink(posting.url);
   if(!link)throw Error('Use a public HTTPS link without credentials or a custom port.');
@@ -309,9 +507,20 @@ const assistant=(()=>{
    postingImage=null;
    actions();preview=offer=null;turns=[];el('fresh-job').hidden=false;
    panel('Checking posting',queueNode('h2',link.hostname),link);
+   if(link.hostname.endsWith('.myworkdayjobs.com'))postingView(posting.url);
   }
   const result=resolved||await api('/api/apply','POST',posting);
-  if(resolution(result,next=>inspect(posting,request,next)))return;
+  if(resolution(result,next=>inspect(posting,request,next))){
+   if(link.hostname.endsWith('.myworkdayjobs.com')&&['TIMEOUT','EMPLOYER_UNVERIFIED','IDENTITY_MISMATCH'].includes(result.status)){
+    postingView(posting.url,result.thread);
+    const fallback=['Enter details',()=>inspect(posting,null,{manual:true})];
+    if(result.ai_available&&setup.status.connected&&!posting.interpret_session){
+     say('I can ask your model to interpret public employer names, title and a short posting excerpt. Charges may apply.');
+     actions(['Check with AI',()=>inspect({...posting,interpret_session:activeSession},request)],fallback);
+    }else actions(['Retry',()=>inspect({url:posting.url},request)],fallback);
+   }
+   return;
+  }
   if(result.manual){
    preview=offer=null;turns=[];el('fresh-job').hidden=false;
    panel('Browser handoff',queueNode('h2',link.hostname),link,
@@ -351,8 +560,12 @@ const assistant=(()=>{
    const img=document.createElement('img');img.alt='Read-only browser snapshot';img.src='data:image/jpeg;base64,'+image;
    stage.append(img);
   }
+  if(job.ats==='workday'&&job.thread)postingView(job.canonical_url||job.url,job.thread);
   stage.append(queueNode('p',job.description));
-  if(job.history){say('This job is already tracked. Check Application history.');return}
+  if(job.history){
+   say('This job is already tracked.');
+   actions(['View application history',()=>navigate('applications')]);return;
+  }
   say(job.title+' at '+job.company+'. '+(image?'I checked the page in a browser.':job.verified?'Showing official posting data.':'Using the details you supplied.'));
   if(job.ats==='icims')say('I can check this iCIMS form after you approve the resume. You handle sign-in and submission.');
   if(tailor)return;
@@ -370,6 +583,7 @@ const assistant=(()=>{
    ['Tailor resume',()=>draft(false)],['Use original',()=>draft(true)]);
  }
  async function draft(original,repair=null){
+  journey(1);
   if(!original&&!setup.status.connected)throw Error('Reconnect in Model setup first.');
   busy.lastElementChild.textContent=original?'Opening original…':'Tailoring your resume…';
   if(repair)busy.lastElementChild.textContent='Repairing the draft and checking the evidence…';
@@ -402,6 +616,7 @@ const assistant=(()=>{
   }
  }
  function review(){
+  journey(1);
   panel(focus.original?'Original resume':'Tailored resume');
   const bytes=Uint8Array.from(atob(preview.pdf||preview.file),c=>c.charCodeAt(0));
   const format=preview.format||'pdf';
@@ -431,6 +646,7 @@ const assistant=(()=>{
   focus.version=version.id;actions();await checkpoint();return ready();
  }
  function askForm(q){
+  journey(q?2:3);
   if(!q)return;
   const prompt=q.label+' — reply here to fill it and remember your answer '+(q.posting_only?'for this posting only.':'for matching questions on future applications.');
   const target={version:focus.version,field:q.field};
@@ -439,7 +655,7 @@ const assistant=(()=>{
    say(text==='[Leave blank]'?'I’ll leave that blank.':'Updated and remembered.');
    view('Application');actions();
    if(result.question)askForm(result.question);
-   else say('Review the remaining choices in the employer form. Nothing submitted.');
+   else {journey(3);say('Review the remaining choices in the employer form. Nothing submitted.')}
   };
   const skip=['Skip for now',async()=>{
    const result=await api(endpoint('skip-question'),'POST',target);
@@ -469,25 +685,88 @@ const assistant=(()=>{
   question={reply,field:q.field,skip:skip[1]};
  }
  async function ready(){
+  journey(2);
   actions();
   const item=(await api('/api/apply')).find(row=>row.key===focus.key);
   if(item?.transfer_review){
-   say('An earlier upload started for '+job.title+' at '+job.company+'. I can’t verify the current Workday draft from this session. I won’t upload again or submit.');
-   say('Check the existing Workday tab. Is your approved PDF attached?');
-   const attached=()=>{
-    actions();
-    say('Leave the attachment in place. Check the parsed details in Workday and stop at Review. I can’t control the earlier browser session.');
+   say('An earlier upload started for '+job.title+' at '+job.company+'. I can check the Workday tab or reopen the official posting. I won’t start another draft, upload again or submit.');
+   const open=async()=>{
+    const session={};
+    const path='/api/apply/resolution/'+job.thread+'/browser';
+    session.call=action=>api(path,'POST',{action,version:focus.version,token:session.token||''});
+    const update=async action=>{
+     const result=await session.call(action);
+     Object.assign(session,result);
+     browserSession=session;addTab('Agent Browser');view('Agent Browser');
+     const resume=()=>update('resume');
+     const take=()=>update('take');
+     if(session.owner||session.status==='PRIVATE'){
+      say('Use the dedicated browser to sign in if needed and locate the existing draft. Don’t create a new application or submit. Reply “Done” when the draft is open.');
+     }else if(session.status==='ATTACHMENT'){
+      say('I found an attachment on this job. Verify the PDF and review the form in the browser. I haven’t confirmed the file contents or submitted anything.');
+     }else if(session.status==='POSTING'){
+      say('I verified the posting. Take control and check Candidate Home for an existing draft. Open it if available, then reply “Done”. If there’s no draft, choose Empty or unsure.');
+     }else say('I couldn’t confirm an attachment. I’ll wait here without uploading again.');
+     actions(...(session.owner?[]:[['Take control',take]]),['Continue',resume],uncertain);
+     question={resume};
+    };
+    await update('open');
    };
-   const uncertain=()=>{
-    actions();
-    say('Keep the draft open. Check Candidate Home for an existing application or unfinished draft before adding another file. I’ve paused to avoid a duplicate.');
-   };
-   actions(['PDF attached',attached],['Empty or unsure',uncertain]);
-   question={reply:text=>{
-    if(/^(yes|attached|pdf attached)[.!]?$/i.test(text))return attached();
-    if(/^(no|empty|unsure)[.!]?$/i.test(text))return uncertain();
-    say('Choose PDF attached or Empty or unsure. Please keep personal details in Workday.');
-   }};
+   const uncertain=['Empty or unsure',()=>{
+    generation++;actions();view('Resume');
+    say('Keep the draft open. I’ve paused to avoid a duplicate. No new upload or submission.');
+    actions(['Open Agent Browser',open]);
+   }];
+   if(item.check_saved){
+    const login=['Sign in to Workday',async()=>{
+     const result=await api('/api/apply/resolution/'+job.thread+'/check-saved','POST',{open_login:true});
+     say(result.check==='PRIVATE_LOGIN'?'Sign in directly in the Workday window.':'I brought Workday forward. If needed, select Sign In there.');
+     say('Keep passwords and codes out of chat. Open your existing draft in Candidate Home, then choose Continue here.');
+     actions(login,['Continue',()=>check()]);question={resume:()=>check()};
+    }];
+    const check=async(upload=false)=>{
+     const result=await api('/api/apply/resolution/'+job.thread+'/check-saved','POST',{upload_empty:upload===true});
+     if(result.check==='EMPTY_EXPERIENCE'){
+      say('Resume/CV is empty on My Experience. I can attach the approved PDF once and check the saved file.');
+      actions(['Upload approved PDF once',()=>check(true)],['Check again',()=>check()]);
+      question={resume:()=>check()};return;
+     }
+     if(!result.check){
+      say('The saved attachment matches your approved PDF.');
+      resolution(result,ready);return;
+     }
+     const messages={
+      UNCERTAIN:'The upload was attempted. I can’t confirm it was saved. I won’t repeat it.',
+      JOB_UNVERIFIED:'The open Workday tab did not match the verified job or visible title. No file was sent.',
+      STEP_UNCLEAR:'The job matches, but I couldn’t identify the active step. Check for a dialog or loading message.',
+      TAB_PINNED:'I found a different or duplicate application tab. Return to the original draft.',
+      TAB_PAUSED:'Workday shows an error, verification request or closed application. Check the open tab.',
+      CONTACT_STEP:'Workday is on My Information. Open My Experience in this draft, then check the attachment.',
+      PAGE_ALERT:'Workday shows a warning or an unclear step. Resolve it in the browser, then check again.',
+      PERSONAL_REVIEW:'This step needs your personal review. I stopped without submitting.',
+      NO_SECTION:'I found My Experience but couldn’t isolate one Resume/CV section. Expand it and check again.',
+      OCCUPIED:'The résumé field may contain a file or a pending upload. Check it in Workday. I won’t replace it.',
+      NAME_ONLY:'I see a PDF, but I can’t verify its contents. Leave it attached for manual review.',
+      UNSEEN:'I couldn’t see a saved résumé. Open the existing draft’s résumé section, then check again.',
+      DIFFERENT:'The attached PDF differs from the approved version. I stopped.',
+      MATCH_PAUSED:'The saved PDF matches. A separate save was blocked. Review the draft in Workday before continuing.',
+      BLOCKED:'Workday had a blocked save. I couldn’t verify the PDF. Check this draft in the browser before retrying.',
+      PRIOR:'Candidate Home shows a prior application. I stopped.',
+      CLOSED:'This posting is closed.',
+      ALREADY_APPLIED:'Workday reports you already applied.',
+      LOGIN_REQUIRED:'Sign in directly in Workday, then open the existing draft’s résumé section.',
+      CAPTCHA_REQUIRED:'Complete verification in Workday and open the existing draft.',
+      CHOICES:'Workday offers application methods. Check Candidate Home for the existing draft. Do not start a duplicate.',
+     };
+     say(messages[result.check]||'Open the existing application’s résumé section in the same tab. I won’t start another draft.');
+     if(['PRIOR','CLOSED','ALREADY_APPLIED','DIFFERENT','BLOCKED','MATCH_PAUSED'].includes(result.check)){
+      actions();question=null;return;
+     }
+     actions(login,['Check saved attachment',check]);question={resume:check};
+    };
+    actions(['Check saved attachment',check],login);return;
+   }
+   actions(['Open Agent Browser',open],uncertain);
    return;
   }
   if(item?.manual_control)return manualControl();
@@ -500,7 +779,7 @@ const assistant=(()=>{
    say('Your form is open for review.');
    askForm((await api(endpoint('form-question'),'POST',{version:focus.version})).question);return;
   }
-  say('Your resume is ready to apply. Prepare the form? Only you can submit. Editing annual USD base ranges updates your preference.');
+  say('Your resume is ready to apply. I can autofill the form with your saved answers. Only you can submit. Changes to annual USD base ranges update your preference.');
   const prepare=async()=>{
    const visual=job.ats==='icims'&&['openai','chatgpt'].includes(setup.status.provider);
    if(!confirm('Send your approved PDF, reviewed contact details, matching profile links, project evidence and saved answers to '+job.company+' for '+job.title+'? No submission.'+(visual?' Your connected model may receive a blank diagram of recognized contact labels to help match fields. Charges may apply.':'')))return;
@@ -520,7 +799,7 @@ const assistant=(()=>{
     (result.needs_review?.length?'Check '+result.needs_review.join(', ')+'. ':'')+'Edit outlined fields here. Choose Take control to finish and submit manually. Nothing was submitted.');
    askForm(result.question);
   };
-  actions(['Prepare application',prepare]);
+  actions(['Autofill application',prepare]);
   question={yes:prepare,no:()=>{question=null;say('Saved for later.')}};
   return prepare;
  }
@@ -577,7 +856,7 @@ const assistant=(()=>{
  }
  el('compose').onsubmit=e=>{
   e.preventDefault();const text=input.value.trim();if(!text||working)return;
-  input.value='';run(()=>respond(text),text);
+  input.value='';el('tailor-note').classList.remove('new-link');run(()=>respond(text),text);
  };
  input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();el('compose').requestSubmit()}};
  input.oninput=e=>{if(e.inputType==='insertFromPaste'&&/^https:\/\/\S+$/i.test(input.value.trim()))el('compose').requestSubmit()};
@@ -591,6 +870,7 @@ const assistant=(()=>{
    }
   }catch{say('Reload to check your latest preferences.')}
  });
+ input.addEventListener("input",()=>el("tailor-note").classList.toggle("new-link",/https:/i.test(input.value)));
  el('fresh-job').onclick=()=>run(async()=>{empty();await checkpoint()});
  return {open:()=>run(async()=>{
   log.replaceChildren();actions();panel("Getting started");el('fresh-job').hidden=true;

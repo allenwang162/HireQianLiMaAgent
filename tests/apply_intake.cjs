@@ -92,7 +92,7 @@ async function run(){
   assert.equal(requests[2].tailor,true);
   assert.equal(await horse.isVisible(),false);
   connected=false;
-  await page.reload();await page.click('#more-tools summary');await page.click('a[href="#apply"]');
+  await page.goto('http://127.0.0.1/#apply');await page.reload();
   await input.waitFor();
   await paste();
   await page.getByRole('button',{name:'Connect model'}).waitFor();

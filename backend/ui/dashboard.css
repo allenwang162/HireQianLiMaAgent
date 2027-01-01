@@ -6,7 +6,7 @@ a{color:var(--accent);text-underline-offset:3px}
 i{display:inline-flex;flex:none;align-items:center;justify-content:center}
 i svg{width:20px;height:20px}
 aside{position:fixed;inset:0 auto 0 0;width:244px;background:white;color:var(--ink);border-right:1px solid var(--edge);display:flex;flex-direction:column;padding:10px 15px 14px;overflow:auto;z-index:3}
-.brand,nav a,.local,header,#service,.privacy,.row,#steps,button{display:flex;align-items:center;gap:11px}
+.brand,nav a,.local,header,#service,.privacy,.row,#steps:not([hidden]),button{display:flex;align-items:center;gap:11px}
 .brand,nav a,#service{text-decoration:none}
 .brand{flex:none;width:min(100%,clamp(138px,24vh,204px));margin:0 auto}
 .brand img{display:block;width:100%;height:auto}
@@ -254,3 +254,31 @@ main:has(#agent:not([hidden])){width:min(1450px,95%);margin:22px auto}
 .browser-card small{color:#42665e}
 .browser-card img{width:100%;height:148px;object-fit:cover;object-position:top;border-radius:10px;margin-top:6px}
 .browser-card button{margin:4px 0 0;border-radius:24px}
+
+#activity-log{width:min(1060px,94vw);max-height:92vh;padding:22px;border:1px solid var(--edge);border-radius:16px;color:inherit}
+#activity-log::backdrop{background:#102e2c66}
+#activity-log .row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}
+#activity-log p{font-size:13px;color:var(--muted);margin:12px 0}
+#activity-log input{flex:1;min-width:180px}
+#activity-log select{width:auto}
+#activity-scroll{max-height:52vh;overflow:auto}
+#activity-log table{width:100%;font-size:13px;text-align:left;white-space:nowrap;border-collapse:collapse}
+#activity-log th{position:sticky;top:0;background:#edf5f1}
+#activity-log td,#activity-log th{padding:9px;border-bottom:1px solid var(--edge)}
+#activity-log tr[data-level=error]{color:#952915}
+#activity-log tr[data-level=warning]{color:#825006}
+
+/* A status list, never a shortcut past an approval. */
+#journey{list-style:none;counter-reset:phase;padding:0;margin:18px 0 30px}
+#journey li{display:flex;align-items:center;position:relative;gap:11px;padding:10px 12px;color:#60716c;font-size:14px;counter-increment:phase}
+#journey li::before{content:counter(phase);border:1px solid #ccd9d3;background:white;border-radius:50%;width:25px;height:25px;display:grid;place-items:center;font-size:12px;font-weight:600;z-index:1}
+#journey li:not(:last-child)::after{content:"";position:absolute;top:35px;height:24px;width:1px;left:25px;background:#d6e2dd}
+#journey li[data-past=true]::before{content:"✓";color:var(--accent);background:#e7f4ed;border-color:#e7f4ed}
+#journey li[aria-current]{font-weight:650;color:var(--ink)}
+#journey li[aria-current]::before{background:var(--accent);color:white;border-color:var(--accent)}
+#more-tools summary{font-weight:600;color:var(--ink)}
+#activity-open{margin:0;padding:9px 14px;font-size:14px;font-weight:500;color:#324e45}
+#activity-open:hover{background:#eef5f1}
+aside .brand{width:min(100%,clamp(110px,20vh,172px));margin-bottom:10px}
+@media(max-height:740px){#journey{margin:8px 0 14px}}
+#dialogue:has(#fresh-job:not([hidden])) #tailor-note:not(.new-link){display:none}

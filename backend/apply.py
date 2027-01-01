@@ -18,13 +18,14 @@ from backend.queue_scan import identity
 from backend.resume_export import PageLimit, balanced_rows, focused_rows, render
 from backend.schemas import Input, Text
 from backend.rewriting import Turn, VERSION, propose
-from backend.resume_pipeline import edit_signature, review_draft, tailor
+from backend.resume_pipeline import EXPORT_WORDING, edit_signature, review_draft, tailor
 from backend.tailoring import automatic_layout, plan
 
 router = APIRouter(prefix="/api/apply")
 
 
 class Posting(Input):
+    interpret_session: str | None = Field(default=None, max_length=128)
     url: str = Field(max_length=4096)
     browser: StrictBool = False
     company: str = Field(default="", max_length=150)
@@ -147,6 +148,8 @@ def workspace(request: Request):
                         if job.get("ats") == "workday" and job.get("thread") else {})
             result.append(dict(key=key, company=job["company"], title=job["title"],
                                transfer_review=bool(workflow.get("transfer_started") and not tracked),
+                               check_saved=bool(workflow.get("status") == "CHECK_TRANSFER"
+                                                and workflow.get("step") == "REVIEW_READY"),
                                created=job["created"], tracked=tracked,
                                manual_control=bool(version and request.app.state.preparations.manual.get(key) == version["id"]),
                                form_open=bool(version and request.app.state.preparations.views.get(key, (None,))[0] == version["id"]),
@@ -171,7 +174,7 @@ def job_history(key: str, request: Request):
 async def add(value: Posting, request: Request):
     url = clean_url(value.url)
     if not value.description and (value.browser or classify(url) in {"linkedin", "workday"}):
-        return await request.app.state.job_flow.start(value.url)
+        return await request.app.state.job_flow.start(value.url, value.interpret_session)
     job = await asyncio.to_thread(read_posting, value)
     if not job:
         return {"manual": True}
@@ -184,20 +187,134 @@ async def add(value: Posting, request: Request):
     return {"key": job["key"]}
 
 
+class PostingView(Input):
+    url: str = Field(max_length=4096)
+    thread: str = Field(default="", max_length=64)
+
+
+@router.post("/posting-view")
+async def posting_view(value: PostingView, request: Request):
+    from backend.agent_browser import posting_frame
+    return await posting_frame(request.app.state.job_flow, value.url, value.thread)
+
+
+class BrowserControl(Input):
+    action: Literal["open", "frame", "take", "resume"]
+    version: Text
+    token: str = Field(default="", max_length=64)
+
+
+@router.post("/resolution/{thread}/browser")
+async def agent_browser(thread: str, value: BrowserControl, request: Request):
+    return await request.app.state.job_flow.handoff.control(thread, value)
+
+
+class AttachmentCheck(Input):
+    open_login: StrictBool = False
+    upload_empty: StrictBool = False
+
+
+@router.post("/resolution/{thread}/check-saved")
+async def check_saved(thread: str, request: Request, value: AttachmentCheck):
+    return await request.app.state.job_flow.check_saved(thread, upload_empty=value.upload_empty, open_login=value.open_login)
+
+
+@router.post("/resolution/{thread}/focus")
+async def focus_browser(thread: str, request: Request):
+    flow = request.app.state.job_flow
+    async with flow.lock:
+        f = flow.read(thread)
+        page = flow.browser.pages.get(thread)
+        if (f and f.get("ats") == "workday" and f["status"] == "FIELD_HELP"
+                and f.get("transfer_started") and not page
+                and flow.store.setting("resolution:pending") == thread):
+            from backend import workday
+            from backend.job_browser import Stop
+            from backend.workday_control import save_pdf, recover
+            from playwright.async_api import Error as BrowserError
+            try:
+                pdf, _ = workday.approved(flow.state, f)
+                save_pdf(flow.store.private_dir, f, pdf)
+                page = await flow.browser.acquire(thread, f["ats_url"])
+                if page.url != f["ats_url"]:
+                    await page.goto(f["ats_url"], wait_until="domcontentloaded", timeout=15000)
+                await page.wait_for_function(workday.VISIBLE, timeout=12000)
+                state = await recover(flow.browser, page, f)
+                page = flow.browser.pages[thread]
+            except (Stop, TimeoutError, OSError, BrowserError):
+                raise HTTPException(409, "Could not recover the verified posting. No upload attempted.") from None
+            flow.browser.give_control(thread, page, f["ats_url"])
+            return {"focused": True, "recovered": state}
+        if (f and f.get("ats") == "workday" and f["status"] == "REVIEW_READY"
+                and page and not page.is_closed()):
+            from backend.workday import confirm_identity
+            from backend.workday_steps import STEP
+            if (await page.evaluate(STEP))["step"] != "Review":
+                raise HTTPException(409, "Check the current Workday step in the browser.")
+            await confirm_identity(page, f)
+            await page.bring_to_front()
+            request.app.state.activity.record("agent", "takeover", "started", thread)
+            return {"focused": True}
+        if (not f or flow.store.setting("resolution:pending") != thread or not page
+                or page.is_closed() or f["status"] not in {"LOGIN_REQUIRED", "CAPTCHA_REQUIRED", "UNKNOWN_QUESTION", "FORM_HELP", "FIELD_HELP"}):
+            raise HTTPException(409, "The tab is unavailable. Use Continue to recheck access.")
+        if f["status"] == "FORM_HELP":
+            from urllib.parse import urlsplit
+            if urlsplit(page.url)[:2] != urlsplit(f["ats_url"])[:2]:
+                raise HTTPException(409, "Return to the verified employer tab first.")
+            flow.browser.human.add(page)
+        if f.get("ats") == "workday" and f.get("version"):
+            if not flow.browser.give_control(thread, page, f["ats_url"]):
+                raise HTTPException(409, "Return to the verified Workday tab first.")
+        await page.bring_to_front()
+        watching = False
+        if f["status"] == "LOGIN_REQUIRED" and f.get("ats") == "workday" and f.get("version"):
+            watching = await flow.browser.owner_login(page, f["ats_url"])
+        request.app.state.activity.record("agent", "takeover", "started", thread)
+        result = {"focused": True, "watching": watching}
+        if f["status"] == "FIELD_HELP" and f.get("ats") == "workday":
+            result["watching"] = True
+        if watching:
+            from backend.job_url import public_url
+            posting = public_url(f["ats_url"])
+            if re.fullmatch(r"/(?:[a-z]{2}-[A-Z]{2}/)?[\w-]+/job/[^/]+/[^/]+/?", posting.path):
+                result["posting"] = posting._replace(query="", fragment="").geturl()
+        return result
+
+
+@router.post("/resolution/{thread}/login-status")
+async def login_status(thread: str, request: Request):
+    flow = request.app.state.job_flow
+    page = flow.browser.pages.get(thread)
+    pending = flow.store.setting("resolution:pending") == thread
+    if pending and page and flow.read(thread).get("status") == "FIELD_HELP":
+        blocked = flow.browser.write_blocks.get(thread)
+        return {"active": True, "signal": "write_blocked" if blocked else ""}
+    active = pending and page in flow.browser.registration
+    return {"active": active, "signal": await flow.browser.login_signal(page) if active else ""}
+
+
 class FieldReply(Input):
     token: Text
-    action: Literal["skip", "once", "remember", "checked"]
+    action: Literal["skip", "once", "remember", "checked", "remember_edit"]
     answer: str = Field(default="", max_length=500)
 
 
 @router.post("/resolution/{thread}/answer")
 async def resolution_answer(thread: str, reply: FieldReply, request: Request):
-    return await request.app.state.job_flow.answer(thread, reply)
+    result = await request.app.state.job_flow.answer(thread, reply)
+    request.app.state.activity.record("agent", "answer", reply.action, thread)
+    return result
+
+
+class ResumeChoice(Input):
+    retry_empty: StrictBool = False
+    choice: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
 
 
 @router.post("/resolution/{thread}/resume")
-async def resume_resolution(thread: str, request: Request):
-    return await request.app.state.job_flow.resume(thread)
+async def resume_resolution(thread: str, request: Request, reply: ResumeChoice | None = None):
+    return await request.app.state.job_flow.resume(thread, reply.choice if reply else None, retry_empty=bool(reply and reply.retry_empty))
 
 
 @router.get("/resolution/{thread}")
@@ -403,7 +520,7 @@ def render_draft(value, draft, suggestion, job):
         source = " ".join(line for line, _ in draft["lines"][value.header:])
         title = expertise_headline(job, source)
         content = " ".join(lines + [edits.get(f"h{i}", f["payload"]["text"]) for i,f in zip(ids,facts)])
-        if re.search(r"\bapplying for\b|\b\d+\+?\s+years?\s+(?:of\s+)?(?:[\w-]+\s+){0,4}experience\b",content,re.I):
+        if EXPORT_WORDING.search(content):
             raise HTTPException(422,"Remove application wording or total years of experience before export.")
     try:
         body, emphasis = [], []

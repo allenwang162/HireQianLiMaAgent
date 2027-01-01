@@ -1,5 +1,7 @@
 """Local-only owner API. Production/network access needs separate hardening."""
 from contextlib import asynccontextmanager
+from time import monotonic
+from backend.activity import Activity
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -39,6 +41,8 @@ def create_app(settings: Settings | None = None, responder=None, trace_sink=None
             except Exception:
                 raise RuntimeError("Unable to initialize private database. Check connectivity or schema version.") from None
             app.state.career = career
+            audit = app.state.activity = Activity(career, (route.name for r in (app, router, assistant_router) for route in r.routes if hasattr(route, "name")))
+            audit.record("system", "dashboard", "started")
             app.state.preparations = Sessions()
             app.state.job_flow = JobFlow(app.state)
             app.state.discovery = Discovery(career)
@@ -55,6 +59,8 @@ def create_app(settings: Settings | None = None, responder=None, trace_sink=None
                 await app.state.job_flow.close()
                 await app.state.preparations.close()
         finally:
+            if hasattr(app.state, "activity"):
+                app.state.activity.record("system", "dashboard", "stopped")
             career.close()
 
     app = FastAPI(title="HireQianLiMa", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -64,8 +70,32 @@ def create_app(settings: Settings | None = None, responder=None, trace_sink=None
     app.include_router(router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
+    @app.get("/api/activity")
+    def activity(request: Request):
+        audit = request.app.state.activity
+        return {"events": audit.recent(), "missed": audit.missed, "available": audit.engine is not None}
+
     @app.middleware("http")
     async def local_boundary(request: Request, call_next):
+        started = monotonic()
+        try:
+            response = await guarded(request, call_next)
+        except Exception:
+            log_request(request, 500, started)
+            raise
+        log_request(request, response.status_code, started)
+        return response
+
+    def log_request(request, code, started):
+        route = request.scope.get("route")
+        name = getattr(route, "name", "request")
+        if code < 400 and (request.method in {"GET", "HEAD", "OPTIONS"} or
+                           name in {"login_status", "agent_browser", "posting_view"}):
+            return
+        level = "error" if code >= 500 else "warning" if code >= 400 else "info"
+        request.app.state.activity.record("system", name, code, request.path_params.get("thread"), started, level)
+
+    async def guarded(request, call_next):
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("origin")
             if request.url.path.startswith(("/api/apply", "/api/chat/career", "/api/model/", "/api/discovery", "/api/contact", "/api/recommendations")) and origin != str(request.base_url).rstrip("/"):

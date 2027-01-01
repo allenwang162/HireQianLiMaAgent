@@ -1,5 +1,35 @@
 # HireQianLiMa development roadmap
 
+APP-048 lets the pinned browser recognize an existing Workday draft when the application method disappears from its URL. The agent compares the saved route locally without navigating away. Live attachment verification remains pending.
+
+
+## Workday manual control (APP-047)
+
+Workday handles ordinary same-site draft requests in the dedicated tab during both manual and assisted editing. Keep that tab open. Wait for saves to finish before choosing **Continue** or **Check saved attachment**. Both return control to the agent for job and attachment verification. QianLiMa still blocks known submission routes. Only the owner may submit after review.
+
+
+## Workday sign-in from chat (APP-046)
+
+Choose **Sign in to Workday** to bring the dedicated window forward. If a dialog is open, select Sign In there. Enter credentials and verification codes only on the employer’s Workday page. For an existing draft, open it from Candidate Home. Return to chat and select **Continue**.
+
+
+## v18.0 Workday recovery (APP-045)
+
+Agent chat looks for a unique visible Continue Application link on a matching Candidate Home row. It reuses the dedicated application tab and checks the site, location and job slug. Sign in directly if prompted. Keep the existing draft open. A blocked save permits attachment inspection only. A matching PDF alone does not confirm other fields were saved. Navigation supports recognized footer buttons and pauses for ambiguous controls or personal review. The network filter still restricts mutations and submission. Live completion remains unverified.
+
+
+v17.0–17.2 (APP-042–044) extend Workday draft inspection, PDF recovery and question handling. APP-042 arms scoped draft saves before recovery navigation and recognizes localized Huntington city/state punctuation. Live completion remains unverified. Parser reconciliation and custom percentage menus remain open. See the [workflow guide](job-application-workflow.md).
+
+APP-030 adds bounded Workday navigation. Synthetic testing reached Review with scoped answer reuse. Live multi-page completion and tenant-specific draft saving remain unverified.
+
+MEM-021 adds scoped memory for manual edits to the active Workday question. Other form controls and cross-page recovery still require separate validation.
+
+APP-029 adds repeated Take control and Continue prompts for browser verification, Workday form recognition and missing fields. Unsupported steps still need owner input.
+
+URL-004 (v14.2) adds generic Workday posting recognition and a live view for direct links. Live chat reached PDF review. The model selection fallback has synthetic coverage. Employer-specific upload and form completion still require separate verification.
+
+APP-028 (v14.0 and v14.1) adds a live Workday recovery view and temporary browser control in Agent chat. Synthetic Edge tests cover takeover, return and duplicate prevention. Live testing reached the verified posting and owner handoff. Returning to the live draft and multi-page progression remain unverified.
+
 APP-027 routes returning Workday drafts with prior transfer attempts to manual attachment review. Chat cannot control a detached browser or authorize another upload from that prompt.
 
 APP-027 adds chat continuation after sign-in and supports scoped answers on recognized Workday forms. Live multi-page Workday progression and broader question coverage remain open.
@@ -162,3 +192,49 @@ RES-029 (v10.12) adds objective-based evidence selection and explicit participat
 The working version for owner testing is v10.12. Keep v10.11 frozen for comparisons under RES-028. Phase 4 preparation has begun.
 
 APP-021 supports recognized names, public profile links, owner-provided pronouns and pronunciation, motivation and a short evidence-based project story. Synthetic checks cover chat and reusable answers. Employer-specific dropdowns and declarations remain manual.
+
+- APP-031 adds a scoped Workday registration handoff. Live tenant registration remains pending owner verification.
+
+- APP-031 now covers site-relative registration. Successful account creation still needs owner verification.
+
+- APP-031 adds redacted registration diagnostics and an intercepted browser fetch test. Live registration remains unverified.
+
+- APP-031 separates registration scope failures and offers an owner-operated fallback. Live verification is pending a dashboard restart.
+
+- NFR-OBS-003 adds bounded SQLite activity history with workflow correlation, local filters and JSON export. Historical backfill and tamper-evident archives are outside this release.
+
+- NFR-OBS-003 preserves Workday MANUAL observations and prioritizes error hints over cookie notices. Live cause of post-login failures remains unconfirmed.
+
+- UX-019 and UX-013 focus the dashboard on one application at a time. Keep additional workflows out of primary navigation while improving and verifying autofill reliability.
+
+## Workday chat and handoff
+
+v15.0–15.2 (APP-032–034) passed synthetic Workday navigation, grouped answers, recovery and owner review tests. Live tenant completion remains unverified.
+
+APP-035 recognizes the Workday Candidate Profile prompt as a manual login step. The owner chooses whether to use a reusable profile or another sign-in method. Live profile authentication remains unverified.
+
+RES-032 adds fast writer instructions and a targeted repair for aggregate tenure or application wording in browser workflow edits. The final export check still covers the complete draft.
+
+APP-036 allows an owner-authorized recheck after Workday classification stops before transfer. Recheck identity, description, compensation, history and the approved version. Live post-login verification is pending.
+
+APP-036 checks visible title, employer origin and role path on Workday. A location variant requires the same origin, site, role slug and requisition plus a verified backlink or the route recorded on the approved application transition. Conflicting links always stop the flow. The owner sees the failed check without session details.
+
+## Agent Browser v15.3 (APP-037)
+
+Workday preparation uses a dedicated browser profile. After sign-in, choose **Continue** in chat. The agent checks the job and application step again. When multiple tabs match, select the correct tab in chat or keep only that draft open and choose **Continue**. Tab numbers follow creation order. After upload starts the agent stays with the original draft. Only the owner submits. Live coverage varies by employer.
+
+APP-036 and APP-037 use the Agent Browser URL directly. ROUTE_BOUND records a verified application transition and ROUTE_CONFIRMED indicates that the signed-in route matched it. Only a digest tied to the workflow and approved version is retained for this comparison. Query strings and fragments are excluded. Live upload validation remains pending.
+
+APP-038 distinguishes scan responses from saved attachments. A blocked draft write pauses navigation. Verify tenant-specific draft operations before enabling any additional writes.
+
+APP-039 v16.0 adds scoped draft operations, local approved PDF copies, rendered contact matching and recovery of a paused Workday field handoff. Live tenant support remains under evaluation.
+
+APP-039 recovery now follows visible Apply and existing-application controls. It pauses on ambiguous or new application choices. Live draft verification remains pending.
+
+APP-039 adds a single explicit empty-field retry for a verified Huntington upload step. Live attachment persistence remains unverified.
+
+APP-039 now distinguishes static upload instructions, empty alerts and labeled step trackers from upload progress. Live verification pending.
+
+APP-040 adds scoped Workday draft requests and saved PDF verification. Synthetic tests cover a second route layout. Live employer draft saving and attachment verification remain pending.
+
+APP-041 supports a separate owner-authorized upload to an empty My Experience Resume/CV section. Isolated Edge test passed. Live employer verification remains pending.

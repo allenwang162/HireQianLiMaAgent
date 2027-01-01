@@ -185,18 +185,29 @@ function applySetup(data){
  el('second').className=data.reviewed?'done':data.model_choice?'current':'';
  el('second').textContent=data.reviewed?'✓':'2';
 }
+function journey(index){
+ [...el('journey').children].forEach((step,i)=>{
+  if(i===index)step.setAttribute('aria-current','step');
+  else step.removeAttribute('aria-current');
+  step.dataset.past=String(i<index);
+ });
+}
+const pages=[...document.querySelectorAll('main > section[id]')];
 async function navigate(id){
- const link=links.find(a=>a.hash==='#'+id)||links.find(a=>a.hash==='#'+setup.home);
- current=link.hash.slice(1);
- el('more-tools').open=!!link.closest('details');
+ current=pages.some(page=>page.id===id)?id:agentHome();
+ const link=links.find(a=>a.hash==='#'+current);
+ el('more-tools').open=!!link?.closest('details');
  menu(false);
  report('error','');
+ for(const page of pages)page.hidden=page.id!==current;
  for(const a of links){
   if(a===link)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
-  el(a.hash.slice(1)).hidden=a!==link;
  }
- report('crumb',link.textContent);
- document.title=link.textContent+' · HireQianLiMa';
+ const title=link?.textContent||el(current).querySelector('h1')?.textContent||'Workspace';
+ report('crumb',title);
+ document.title=title+' · HireQianLiMa';
+ el('journey').hidden=current!=='agent'&&setup.reviewed;
+ if(!setup.reviewed)journey(0);
  el('steps').hidden=setup.reviewed||!['models','resume'].includes(current);
  window.scrollTo(0,0);
  if(current!=='models')el('key-form').reset();
@@ -1205,3 +1216,44 @@ bind('career-form','career-note',async form=>{
  await careerMemory(item.record_id);
  if(item.status==='approved')report('career-note','This fact is already confirmed.');
 });
+
+;(()=>{
+ const dialog=el('activity-log'),status=el('activity-count'),rows=el('activity-rows');
+ let data,filtered=[],limit=100;
+ function render(){
+  const term=el('activity-search').value.trim().toLowerCase();
+  const source=el('activity-source').value,level=el('activity-level').value;
+  filtered=(data?.events||[]).filter(e=>(!source||source===e.source)&&(!level||level===e.level)&&
+   [e.action,e.result,e.run].join(' ').replaceAll('_',' ').toLowerCase().includes(term.replaceAll('_',' ')));
+  rows.replaceChildren();
+  for(const e of filtered.slice(0,limit)){
+   const row=document.createElement('tr');
+   row.dataset.level=e.level;
+   for(const value of [new Date(e.time).toLocaleString(),e.source,e.action.replaceAll('_',' '),
+    e.level+' · '+e.result.replaceAll('_',' '),e.ms==null?'—':e.ms+' ms',e.run||'—']){
+    const cell=document.createElement('td');cell.textContent=value;row.append(cell);
+   }
+   rows.append(row);
+  }
+  el('activity-more').hidden=filtered.length<=limit;
+  el('activity-export').disabled=!filtered.length;
+  status.textContent=!data?'Loading…':!data.available?'Activity history requires local SQLite.':
+   'Showing '+rows.childElementCount+' of '+filtered.length+' matching events. Newest first.'+
+    (data.missed?' Logging failed for '+data.missed+' events this session.':'');
+ }
+ async function refresh(){
+  limit=100;data=null;render();
+  try{data=await api('/api/activity');render()}
+  catch{status.textContent='Could not read the local activity log. Try Refresh.'}
+ }
+ el('activity-open').onclick=()=>{menu(false);dialog.showModal();refresh()};
+ el('activity-close').onclick=()=>dialog.close();
+ el('activity-refresh').onclick=refresh;
+ for(const id of ['activity-search','activity-source','activity-level'])el(id).oninput=()=>{limit=100;render()};
+ el('activity-more').onclick=()=>{limit+=100;render()};
+ el('activity-export').onclick=()=>{
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(filtered,null,2)],{type:'application/json'}));
+  link.download='qianlima-activity.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+ };
+})();

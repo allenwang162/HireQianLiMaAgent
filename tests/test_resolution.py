@@ -25,6 +25,32 @@ CAREER = "https://careers.example.org/opportunity/R0076135"
 
 
 class URLs(TestCase):
+    def test_public_employer_interpretation(self):
+        from backend.agent_browser import interpret_employer
+        from types import SimpleNamespace
+        from threading import Lock
+        from unittest.mock import patch
+        from dataclasses import replace
+
+        models = SimpleNamespace(lock=Lock(), session="active", status=lambda: {"connected": True},
+            workflow=SimpleNamespace(settings=replace(Settings(Path(".")), provider="openai")))
+        state = SimpleNamespace(models=models)
+        data = dict(title="Engineer", description="Public role summary", options=["Example", "Other"],
+                    private="Never include this")
+        with patch("backend.chat_workflow.openai_responder") as provider:
+            def choose(session):
+                return asyncio.run(interpret_employer(state, session, data))
+
+            self.assertIsNone(choose(None))
+            self.assertIsNone(choose("stale"))
+            provider.assert_not_called()
+            provider.return_value.return_value = "0"
+            self.assertEqual(choose("active"), "Example")
+            self.assertNotIn("Never include", provider.return_value.call_args.args[0])
+            for answer in ("false", "-1", "2", "Invented", '{"url":"https://example.org"}'):
+                provider.return_value.return_value = answer
+                self.assertIsNone(choose("active"))
+
     def test_tracking(self):
         for url in (
             SEARCH,
@@ -220,7 +246,23 @@ class FixtureBrowser(JobBrowser):
                 html = (
                     """<script>
                 function choose(e){e.outerHTML='<button type=button onclick="upload(this)">Autofill with Resume</button>'}
-                function upload(e){e.outerHTML='<div data-resume-upload><input type=file onchange="attach(this)"></div><label>Full Name<input value="Parser error"></label><label>Expected annual base salary (USD)<input></label><label>LinkedIn Profile<input type=url></label><label>GitHub Profile<input type=url></label><label>Other Website / Portfolio<input type=url></label><button type=submit onclick="fetch(\'/submit\')">Submit</button>'}
+                function upload(e){
+                 e.outerHTML='<div id="steps"><h2>Autofill with Resume</h2><div data-resume-upload><input type=file onchange="attach(this)"></div><label>Full Name<input value="Parser error"></label><button type=button data-automation-id=pageFooterNextButton onclick="contactStep()">Continue</button></div>';
+                }
+                function contactStep(){
+                 document.querySelector('#steps').innerHTML='<h2>My Information</h2><label>Email<input type=email></label><label>GitHub Profile<input type=url></label><button type=button data-automation-id=pageFooterNextButton onclick="questions()">Save and Continue</button>';
+                }
+                function questions(){
+                 if(document.querySelector('input[type=email]').value!=='test@example.invalid'||!document.querySelector('input[type=url]').value)return;
+                 document.querySelector('#steps').innerHTML='<h2>Application Questions 1 of 2</h2><label>Expected annual base salary (USD)<input></label><label>LinkedIn Profile<input type=url></label><label>Other Website / Portfolio<input type=url></label><footer><button type=button onclick="moreQuestions()">Next</button></footer>';
+                }
+                function moreQuestions(){
+                 document.querySelector('#steps').innerHTML='<h2>Application Questions 2 of 2</h2><label>Are you willing to travel?<select required><option value="">Select</option><option>Yes</option><option>No</option></select></label><fieldset><legend>Are you willing to undergo a background check?</legend><label><input type=radio name=check value=yes>Yes</label><label><input type=radio name=check value=no>No</label></fieldset><button type=button data-automation-id=pageFooterNextButton onclick="reviewStep()">Next</button>';
+                }
+                function reviewStep(){
+                 if(document.querySelector('select').value!=='No'||!document.querySelector('input[value=yes]').checked)return;
+                 document.querySelector('#steps').innerHTML='<h2>Review</h2><button type=button data-automation-id=pageFooterNextButton onclick="fetch(\'/submit\')">Submit</button>';
+                }
                 async function attach(e){let body=new FormData();body.append('resume',e.files[0]);
                  if((await fetch('/uploadResume',{method:'POST',body})).ok)e.insertAdjacentHTML('afterend','<span>Resume.pdf</span>')}
                 setTimeout(()=>document.body.innerHTML=`"""
@@ -360,6 +402,35 @@ class Rendered(TestCase):
                 "IDENTITY_MISMATCH",
             )
             self.assertEqual(b.submissions, 0)
+
+    def test_workday_brand_and_conflict(self):
+        url = "https://sample.wd1.myworkdayjobs.com/North_West_Tools_Career_Site/job/Remote/Architect_REQ-1234"
+
+        class Tenant(FixtureBrowser):
+            conflict = False
+
+            async def route(self, route):
+                if route.request.url != url:
+                    return await route.abort()
+                employer = '<div data-company>Different</div>' if self.conflict else ''
+                metadata = '<script type="application/ld+json">{"title":"Architect","hiringOrganization":{"name":"North West & Tools LLC"}}</script>' if self.conflict else ""
+                await route.fulfill(content_type="text/html", body=f"""
+                    {metadata}
+                    <img data-automation-id="logo" alt="search for jobs">{employer}
+                    <h1 data-automation-id="jobPostingHeader">Architect</h1>
+                    <div data-automation-id="requisitionId">job requisition id<br>REQ-1234</div>
+                    <div data-automation-id="jobPostingDescription">Build public services for North West &amp; Tools in a distributed team.</div>
+                    <a href="/apply">Apply</a>""")
+
+        with TemporaryDirectory() as tmp, TestClient(create_app(Settings(Path(tmp))), headers=ORIGIN) as c:
+            flow = c.app.state.job_flow
+            flow.browser = Tenant(Path(tmp))
+            result = c.post("/api/apply", json={"url":url}).json()
+            self.assertEqual(result["status"], "RESOLVED")
+            self.assertIn("North West & Tools", flow.read(result["thread"])["identity"]["company"])
+            self.assertTrue(c.post("/api/apply/posting-view", json={"url":url, "thread":result["thread"]}).json()["image"])
+            flow.browser.conflict = True
+            self.assertEqual(c.post("/api/apply", json={"url":url}).json()["status"], "IDENTITY_MISMATCH")
 
     def test_workday_rendered_identity(self):
         class Tenant(FixtureBrowser):
@@ -541,11 +612,12 @@ class Rendered(TestCase):
                 btn = lambda title: page.locator("#choices").get_by_role(
                     "button", name=title, exact=True
                 )
-                btn("Resume").wait_for()
-                self.assertEqual(page.inner_text("#viewer-title"), "LOGIN REQUIRED")
+                btn("Continue").wait_for()
+                self.assertEqual(page.inner_text("#viewer-title"), "Sign in")
                 tid = store.setting("resolution:pending")
                 page.reload()
-                btn("Resume").wait_for()
+                btn("Continue").wait_for()
+                btn("Take control").click()
                 b.signed_in = True
                 def reply(text):
                     page.locator("#utterance").fill(text)
@@ -554,13 +626,45 @@ class Rendered(TestCase):
                 reply("I'm signed in")
                 btn("Tailor resume").click()
                 btn("Confirm accuracy and save").click()
+                from backend.workday import open_form
+                attempts = []
+                legacy = ["IDENTITY_MISMATCH", "TIMEOUT"]
+                async def interrupted(flow):
+                    if legacy:
+                        raise Stop(legacy.pop())
+                    b.test_loop = asyncio.get_running_loop()
+                    attempts.append(flow.browser.pages[tid])
+                    if len(attempts) < 3:
+                        raise TimeoutError
+                    await open_form(flow)
+
+                self.enterContext(patch("backend.workday.open_form", interrupted))
                 page.once("dialog", lambda d: d.accept())
-                btn("Prepare application").click()
+                btn("Autofill application").click()
+                page.wait_for_function("()=>document.querySelector('#viewer-title').textContent==='TIMEOUT'")
+                self.assertEqual(b.uploads, 0)
+                page.reload()
+                page.once("dialog", lambda d: d.accept())
+                btn("Autofill application").click()
+                page.wait_for_function("()=>document.querySelector('#viewer-title').textContent==='IDENTITY MISMATCH'")
+                self.assertEqual(b.uploads, 0)
+                page.reload()
+                page.once("dialog", lambda d: d.accept())
+                btn("Autofill application").click()
+                for _ in range(2):
+                    btn("Take control").click()
+                    btn("Take control").wait_for(state="hidden")
+                    self.assertEqual(app.state.job_flow.read(tid)["status"], "FORM_HELP")
+                    self.assertEqual(b.uploads, 0)
+                    btn("Continue").click()
+
                 page.wait_for_function(
-                    "()=>document.querySelector('#viewer-title').textContent==='UNKNOWN QUESTION'"
+                    "()=>document.querySelector('#viewer-title').textContent==='Your answer'"
                 )
                 f = app.state.job_flow.read(tid)
+                self.assertEqual(page.inner_text("#journey [aria-current=step]"), "Autofill application")
                 self.assertEqual(f["status"], "UNKNOWN_QUESTION")
+                self.assertEqual(len(set(attempts)), 1)
                 self.assertEqual(writer.call_count, 1)
                 self.assertEqual(set(f["artifacts"]), {"pdf", "docx"})
                 self.assertEqual(f["saved_version"], f["version"])
@@ -596,15 +700,32 @@ class Rendered(TestCase):
                 reply("178500")
                 btn("Fill and remember").click()
                 page.get_by_text("LinkedIn Profile?", exact=False).last.wait_for()
-                reply("https://www.linkedin.com/in/example/")
-                btn("Fill once").click()
+                btn("Take control").click()
+                btn("Use once").wait_for()
+
+                async def edit_link(label, value):
+                    await b.pages[tid].get_by_label(label, exact=True).fill(value)
+
+                asyncio.run_coroutine_threadsafe(
+                    edit_link("LinkedIn Profile", "https://www.linkedin.com/in/example/"), b.test_loop
+                ).result(timeout=5)
+                btn("Use once").click()
                 page.get_by_text("Other Website / Portfolio?", exact=False).last.wait_for()
-                reply("https://example.org/")
-                btn("Fill and remember").wait_for()
+                btn("Take control").click()
+                btn("Use once").wait_for()
+                asyncio.run_coroutine_threadsafe(
+                    edit_link("Other Website / Portfolio", "https://example.org/"), b.test_loop
+                ).result(timeout=5)
+                btn("Continue").click()
+                page.get_by_text("2 questions", exact=False).last.wait_for()
                 reply("yes")
+                page.get_by_text("one Yes or No", exact=False).wait_for()
+                reply("no, yes")
+                btn("Fill and remember preferences").click()
                 page.wait_for_function(
-                    "()=>document.querySelector('#viewer-title').textContent==='REVIEW READY'"
+                    "()=>document.querySelector('#viewer-title').textContent==='Review your application'"
                 )
+                self.assertEqual(page.inner_text("#journey [aria-current=step]"), "Review & submit")
                 from backend.application_choices import approved
                 from backend.workday import SALARY
 
@@ -612,9 +733,64 @@ class Rendered(TestCase):
                 self.assertFalse(any(r["question"] == "LinkedIn Profile" for r in saved))
                 self.assertTrue(any(r["answer"] == "https://example.org/" and
                                     r["applicability"] == "Application profile" for r in saved))
+                final = app.state.job_flow.read(tid)
+                self.assertEqual(final["review"]["step"], "Review")
+                self.assertEqual(final["advance_attempts"], ["Autofill with Resume", "My Information", "Application Questions 1 of 2", "Application Questions 2 of 2"])
+                self.assertTrue(any(r["question"]=="Are you willing to travel?" and r["answer"]=="No" for r in saved))
+                self.assertFalse(any("background check" in r["question"] for r in saved))
+                self.assertIn("GitHub Profile", final["review"]["reused"])
                 self.assertEqual(approved(store, f["posting"])[SALARY], "178500")
                 self.assertNotIn(SALARY, approved(store, dict(f["posting"], id="other")))
                 self.assertNotIn("178500", json.dumps(app.state.job_flow.read(tid)["trace"]))
+                async def verify_reuse():
+                    from backend.workday import FORM
+                    from backend.workday_steps import STEP, SAFE_NEXT
+                    from backend.workday import review_fields, manual_answer, watch_manual_edit
+                    from types import SimpleNamespace
+
+                    other = await b.context.new_page()
+                    try:
+                        await other.goto(ATS)
+                        await other.locator("[data-company]").wait_for()
+                        await other.evaluate("""()=>document.body.insertAdjacentHTML('beforeend',
+                            '<label>Other Website / Portfolio<input type=url></label>')""")
+                        check = dict(f, thread="new", posting=dict(f["posting"], id="other"),
+                                     review={"fields": []}, handled=[])
+                        flow = SimpleNamespace(current=check, store=store,
+                                               browser=SimpleNamespace(pages={"new": other}))
+                        await review_fields(flow)
+                        box = other.get_by_label("Other Website / Portfolio", exact=True)
+                        self.assertEqual(await box.input_value(), "https://example.org/")
+                        self.assertNotIn("question", check["review"])
+                        await other.evaluate("""()=>document.body.insertAdjacentHTML('beforeend',
+                            '<h2>Application Questions</h2><label>Are you willing to travel?<select><option value=""></option><option>Yes</option><option>No</option></select></label>')""")
+                        check["review"]["step"] = "Application Questions"
+                        await review_fields(flow)
+                        self.assertEqual(await other.locator("select").input_value(), "No")
+                        self.assertIn("Are you willing to travel?", check["review"]["reused"])
+                        handle = await box.element_handle()
+                        watch = await watch_manual_edit(handle)
+                        await box.evaluate("""e=>{
+                            e.value='https://changed.example.org/';
+                            e.dispatchEvent(new Event('input',{bubbles:true}));
+                        }""")
+                        self.assertIsNone(await manual_answer(
+                            other, check, "Other Website / Portfolio", handle, watch))
+                        await other.set_content('<button type="button">Apply Manually</button>')
+                        self.assertEqual(await other.evaluate(FORM), "MANUAL")
+                        await other.set_content('<h2>My Information</h2><input type="text">')
+                        self.assertEqual(await other.evaluate(FORM), "CONTACT")
+                        await other.set_content('<h2>Review</h2><button type="submit" data-automation-id="pageFooterNextButton">Next</button>')
+                        self.assertEqual((await other.evaluate(STEP))["step"], "Review")
+                        self.assertFalse(await other.locator("button").evaluate(SAFE_NEXT))
+                        await other.set_content('<h2>Application Questions</h2><button type="button" aria-label="Submit" data-automation-id="pageFooterNextButton">Continue</button>')
+                        self.assertTrue((await other.evaluate(STEP))["final"])
+                        self.assertFalse(await other.locator("button").evaluate(SAFE_NEXT))
+                    finally:
+                        await other.close()
+
+                asyncio.run_coroutine_threadsafe(verify_reuse(), b.test_loop).result(timeout=8)
+                self.assertNotIn("https://example.org/", json.dumps(app.state.job_flow.read(tid)["trace"]))
                 replay = page.request.post(
                     url + "/api/apply/resolution/" + tid + "/answer",
                     headers={"Origin": url},
@@ -622,9 +798,28 @@ class Rendered(TestCase):
                 )
                 self.assertEqual(replay.status, 409)
                 page.reload()
+                handoff_url = url + "/api/apply/resolution/" + tid + "/browser"
+                with page.expect_response(lambda r: r.url == handoff_url) as opened:
+                    btn("Open Agent Browser").click()
+                token = opened.value.json()["token"]
+                page.locator("#alternate img").wait_for()
+                btn("Take control").click()
+                page.get_by_text("Preview paused for privacy.", exact=False).wait_for()
+
+                def control(action, ticket):
+                    return page.request.post(
+                        handoff_url, headers={"Origin": url},
+                        data={"action": action, "version": f["version"], "token": ticket},
+                    )
+
+                self.assertEqual(control("resume", "stale").status, 409)
+                self.assertEqual(control("frame", token).json(), {"status": "PRIVATE"})
+                self.assertEqual(control("submit", token).status, 422)
+                reply("Done")
+                page.locator("#alternate img").wait_for()
                 btn("Empty or unsure").click()
                 page.get_by_text("Keep the draft open.", exact=False).wait_for()
-                self.assertEqual(btn("Prepare application").count(), 0)
+                self.assertEqual(btn("Autofill application").count(), 0)
                 self.assertEqual(b.uploads, 1)
                 self.assertEqual(b.submissions, 0)
                 if os.getenv("HQM_TRACE_TEST"):

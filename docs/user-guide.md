@@ -1,5 +1,15 @@
 # HireQianLiMa user guide
 
+## Workday manual control (APP-047)
+
+Workday handles ordinary same-site draft requests in the dedicated tab during both manual and assisted editing. Keep that tab open. Wait for saves to finish before choosing **Continue** or **Check saved attachment**. Both return control to the agent for job and attachment verification. QianLiMa still blocks known submission routes. Only the owner may submit after review.
+
+
+## Workday sign-in from chat (APP-046)
+
+Choose **Sign in to Workday** to bring the dedicated window forward. If a dialog is open, select Sign In there. Enter credentials and verification codes only on the employer’s Workday page. For an existing draft, open it from Candidate Home. Return to chat and select **Continue**.
+
+
 [Project overview](../README.md)
 
 ## Run locally (macOS development)
@@ -23,9 +33,9 @@ The dashboard lets you upload a PDF/DOCX, edit job preferences, extract candidat
 
 ## Resolving a pasted job link
 
-In **Agent**, paste a LinkedIn job view, a search link with a selected job, or a direct Workday posting. Install the dependencies in the development environment and use Edge or Playwright Chromium. For other unrecognized links, choose **Inspect in browser**. Sign in or complete verification yourself in the dedicated window and reply **Done** or choose **Resume** in chat. Expand **Resolution trace** for redacted diagnostics. Keep the window open during review.
+In **Agent**, paste a LinkedIn job view, a search link with a selected job, or a direct Workday posting. Install the dependencies in the development environment and use Edge or Playwright Chromium. For other unrecognized links, choose **Inspect in browser**. Sign in or complete verification yourself in the dedicated window and reply **Done** or choose **Continue** in chat. Expand **Resolution trace** for redacted diagnostics. Keep the window open during review.
 
-Choose **Tailor resume** or **Use original**, check accuracy and save. Preparing a supported form requires separate authorization. File selection can share data before submission. The v13 Peraton iCIMS pilot uses **Prepare application** after PDF approval. With confirmation, a supported model can help match a blank contact-field diagram. An unreachable employer hostname requires a fresh check before any transfer. See [hybrid preparation limitations](application-preparation.md). Workday support is experimental and limited to recognized pages and upload endpoints. For supported Workday questions, reply in chat and choose **Fill and remember**, **Fill once**, or **Skip for now**. Salary stays specific to the posting. Review all other questions in the browser. The agent never submits. See [application preparation](application-preparation.md).
+Choose **Tailor resume** or **Use original**, check accuracy and save. Preparing a supported form requires separate authorization. File selection can share data before submission. The v13 Peraton iCIMS pilot uses **Autofill application** after PDF approval. With confirmation, a supported model can help match a blank contact-field diagram. An unreachable employer hostname requires a fresh check before any transfer. See [hybrid preparation limitations](application-preparation.md). Workday support is experimental and limited to recognized pages and upload endpoints. For supported Workday questions, reply in chat and choose **Fill and remember**, **Fill once**, or **Skip for now**. Salary stays specific to the posting. Review all other questions in the browser. The agent never submits. See [application preparation](application-preparation.md).
 
 ## Resume suggestions
 
@@ -37,7 +47,9 @@ Use **Replace resume** in Resume import to refresh contact and evidence drafts. 
 
 ## Agent workspace
 
-Start in **Agent**. Open **More tools** for Job discovery, Apply Workspace, Career memory, Career evidence or the Answer bank.
+Start in **Agent**. The sidebar follows your current step from **Get started** through **Tailor resume**, **Autofill application** and **Review & submit**. These are progress labels. Use the actions in chat to continue. Only you can submit on the employer’s site.
+
+Expand **Settings** for model setup, resume import, preferences, career memory and the activity log. For older workflows, append `#applications`, `#apply`, `#discovery`, `#evidence` or `#answers` to the dashboard URL and load it in a new tab.
 
 For supported written questions choose **Draft from facts** or **Include reviewed PDF**. These actions send the question, role title and selected evidence to the connected model. Charges may apply. Read the supporting passages, edit the answer or choose **Skip for now**. **Approve and fill** writes the answer to the employer form and saves it for this posting.
 
@@ -69,7 +81,7 @@ Select **Rewrite** under the tailored PDF and describe a change, such as “Shor
 
 ### Prepare an application
 
-After saving in Agent, type “go ahead, apply” or choose **Prepare application**, then confirm the transfer. Watch the **Application** tab during preparation. After filling, edit outlined text fields directly. Leaving a field sends the edit to the managed form. Use **Edit in browser** for other controls, then **Refresh** to see changes. Use the **Resume** and **Posting** tabs without repeating the upload. Check fields marked for review.
+After saving in Agent, type “go ahead, apply” or choose **Autofill application**, then confirm the transfer. Watch the **Application** tab during preparation. After filling, edit outlined text fields directly. Leaving a field sends the edit to the managed form. Use **Edit in browser** for other controls, then **Refresh** to see changes. Use the **Resume** and **Posting** tabs without repeating the upload. Check fields marked for review.
 
 Install the project dependencies above. Use Microsoft Edge or run `python -m playwright install chromium` for a local Chromium browser. With a reviewed contact record and a saved PDF on a verified Ashby or Greenhouse job, choose **Apply** and confirm that specific preparation. This is a live upload. The employer’s platform may retain the file even if you close the window.
 
@@ -128,12 +140,30 @@ The optional legacy PostgreSQL round-trip test is skipped by default. To run it,
 
 For an optional isolated onboarding test, install Playwright for Node and use a compatible Chromium browser. From the initialized project environment run `PYTHONPATH=. python tests/onboarding_browser.py`. Set `BROWSER_PATH` to a Chromium executable if needed. The test starts temporary loopback dashboards with synthetic data and simulated model and credential services.
 
-Open **More tools → Career memory** to compare proposed facts with their sources. Use **Add a fact** for local intake. Edit and confirm only accurate statements. **Master career profile** separates the original résumé from approved facts. The regular model conversation cannot approve changes.
+Open **Settings → Career memory** to compare proposed facts with their sources. Use **Add a fact** for local intake. Edit and confirm only accurate statements. **Master career profile** separates the original résumé from approved facts. The regular model conversation cannot approve changes.
 
 ### First-run career questions
 
 Import a readable PDF or DOCX. QianLiMa builds a local career profile and may offer up to three questions about specific passages. Choose **Confirm and review in Career memory** or open the workspace and return to Career memory later. Use **Review answer** to check a draft and **Confirm and remember** to approve it. Skipping a question closes it for that upload. No extra model call is needed.
 
-In **More tools → Career memory → Master career profile**, expand a confirmed fact to link it to a specific employer and role. Choose **General evidence only** to remove the link. New previews can cite linked projects in that role’s experience bullets.
+In **Settings → Career memory → Master career profile**, expand a confirmed fact to link it to a specific employer and role. Choose **General evidence only** to remove the link. New previews can cite linked projects in that role’s experience bullets.
 
 After you authorize preparation, Agent uses your reviewed name, matching public profile links and approved project evidence. Answer missing recognized text questions in chat or choose **Leave blank and remember**. Personal preferences carry forward. Written responses stay with that posting. Check the answer bank to review saved replies.
+
+## Activity log
+
+Open **Settings → Activity log** and choose **Refresh** after reproducing an issue. Select **browser** and search for **registration** to check why a request was blocked. Copy its run ID into search and clear the source filter to see related workflow steps. The same ID follows a workflow across handoffs and restarts. An allowed request only means the filter let it through. Check the employer response for the outcome.
+
+**Export JSON** downloads all matching events, including rows beyond the first page. The dashboard uses local time and the export uses UTC. Keep exported files private because timestamps and activity patterns can be sensitive. The export is outside managed private storage.
+
+The local SQLite workspace retains the newest 10,000 events in hqm_activity. System events include server startup and orderly shutdown, HTTP errors and state-changing requests except high-frequency viewer and login polling. HTTP success means a handler responded. Check agent and browser events for the business outcome. This history starts after the updated dashboard launches. It does not reconstruct earlier failures, collect OS logs, capture raw exceptions or provide tamper-proof audit evidence. Failed diagnostic writes are counted for this session. Crashes can leave gaps. The optional legacy PostgreSQL configuration does not enable this log.
+
+## Workday chat and handoff
+
+See [Using Agent chat](job-application-workflow.md#using-agent-chat-today) for the full sequence. After an interrupted upload, return to **My Experience** in the same draft and select **Check saved attachment** in chat. Leave an existing file in place. If the field is confirmed empty, choose **Upload approved PDF once**. If the result is uncertain, inspect the attachment manually before proceeding.
+
+When the agent lists questions, reply in order with “yes, no” or “yes to all”. Check the summary and choose **Fill once** or **Fill and remember preferences**. Only marked preferences carry over. Use **Take control** for other fields, then **Continue** in chat. At Review, only you can submit.
+
+## Agent Browser v15.3 (APP-037)
+
+Workday preparation uses a dedicated browser profile. After sign-in, choose **Continue** in chat. The agent checks the job and application step again. When multiple tabs match, select the correct tab in chat or keep only that draft open and choose **Continue**. Tab numbers follow creation order. After upload starts the agent stays with the original draft. Only the owner submits. Live coverage varies by employer.

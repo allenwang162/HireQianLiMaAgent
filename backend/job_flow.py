@@ -37,13 +37,16 @@ STEPS = (
     "AUTOFILL",
     "REVIEW_READY",
 )
-HUMAN = {"LOGIN_REQUIRED", "CAPTCHA_REQUIRED"}
+HUMAN = {"LOGIN_REQUIRED", "CAPTCHA_REQUIRED", "FORM_HELP", "FIELD_HELP"}
 MESSAGES = {
+    "FORM_HELP": "I found the posting but couldn’t recognize the next application screen. Open the same job’s Autofill with Resume step. Leave the upload to me.",
+    "FIELD_HELP": "Please review the remaining fields in the employer tab. Fill in what you know and leave submission for final review.",
+    "EMPLOYER_UNVERIFIED": "The posting loaded, but I couldn’t verify the employer. Review the page or provide the posting details.",
     "HOST_UNAVAILABLE": "The employer’s application hostname could not be resolved. Check the official Apply link and retry when it is reachable. No file was sent.",
     "ACCESS_BLOCKED": "The employer browser could not establish access. Check the page before continuing.",
     "RESOLUTION_ERROR": "Unable to check the posting. Check access or use the direct employer link.",
-    "LOGIN_REQUIRED": "Sign in using the dedicated browser, then select Resume.",
-    "CAPTCHA_REQUIRED": "Complete verification yourself in the dedicated browser, then select Resume.",
+    "LOGIN_REQUIRED": "Sign in using the dedicated browser, then select Continue.",
+    "CAPTCHA_REQUIRED": "Complete verification yourself in the dedicated browser, then select Continue.",
     "CLOSED": "The posting is closed. Choose another job.",
     "ALREADY_APPLIED": "This job is already in your application history.",
     "IDENTITY_MISMATCH": "I couldn’t confirm the same employer, title and requisition. Check the direct employer link.",
@@ -66,7 +69,11 @@ def trace_url(url):
 class JobFlow:
     def __init__(self, state):
         self.state, self.store = state, state.career
+        from backend.agent_browser import AgentBrowser
         self.browser = JobBrowser(self.store.private_dir)
+        self.activity = getattr(state, "activity", None)
+        self.browser.activity = self.activity
+        self.handoff = AgentBrowser(self)
         self.lock = asyncio.Lock()
         self.waiting_field = None
         self.current = None
@@ -74,6 +81,7 @@ class JobFlow:
         self.graph = self.manager = None
 
     async def close(self):
+        await self.handoff.close()
         await self.browser.close()
         if self.manager:
             await self.manager.__aexit__(None, None, None)
@@ -98,17 +106,26 @@ class JobFlow:
             thread=f["thread"],
             status=status,
             canonical_url=f["canonical_url"],
-            message=MESSAGES.get(status, ""),
+            browser_job=({k: f["posting"].get(k) for k in ("company","title","req")}
+                         if f.get("ats") == "workday" and f.get("version") else None),
+            message=f.get("handoff_hint") or MESSAGES.get(status, ""),
             resumable=status in HUMAN,
+            ai_available=status == "EMPLOYER_UNVERIFIED" and f.get("ai_available", False),
             key=f.get("key"),
             step=f["step"],
             trace=f["trace"],
+            route_shape=f.get("route_shape"),
             ats=f.get("ats"),
+            recover_tab=bool(status == "FIELD_HELP" and f.get("ats") == "workday"
+                             and f.get("transfer_started") and not self.browser.pages.get(f["thread"])),
             review=review,
         )
 
     def trace(self, url, title, observed, start):
         f = self.current
+        if self.activity:
+            self.activity.record("browser", f["step"], observed, f["thread"], start,
+                                 "warning" if observed in MESSAGES else "info")
         # Never copy arbitrary document titles, queries, form values or errors to logs.
         safe_title = "[redacted]" if title else ""
         if title and observed == "POSTING":
@@ -125,7 +142,7 @@ class JobFlow:
                     step=f["step"],
                     error=observed
                     if observed in MESSAGES
-                    and observed not in {"REVIEW_READY", "UNKNOWN_QUESTION"}
+                    and observed not in {"REVIEW_READY", "UNKNOWN_QUESTION", "STEP_CHANGED"}
                     else None,
                 )
             ]
@@ -156,7 +173,10 @@ class JobFlow:
             return dict(data, route=data["resume"])
 
         graph.add_node("WAIT_OWNER", pause)
-        graph.add_edge(START, STEPS[0])
+        # Reconciliation can enter review only, never the file selection node.
+        graph.add_conditional_edges(START, lambda data: "REVIEW_READY" if data.get("reconciled")
+                                    else "OPEN_APPLICATION"
+                                    if data.get("retry_form") else STEPS[0])
         for step in (*STEPS, "WAIT_OWNER"):
             graph.add_conditional_edges(step, lambda data: data["route"])
         self.graph = graph.compile(checkpointer=saver)
@@ -164,6 +184,7 @@ class JobFlow:
     async def run_step(self, data, step):
         f = self.current
         assert data["thread"] == f["thread"]
+        f.pop("handoff_hint", None)
         f["step"] = step
         f["error"] = None
         route = END
@@ -172,6 +193,10 @@ class JobFlow:
             route = await self.perform(step)
         except Stop as exc:
             f["status"] = f["error"] = exc.status
+            if exc.status == "IDENTITY_MISMATCH":
+                from backend.workday import IdentityStop
+                if isinstance(exc, IdentityStop):
+                    f["handoff_hint"] = "I paused because I couldn’t verify the " + exc.check + " in Workday."
             if not f["trace"] or f["trace"][-1]["observed"] != exc.status:
                 self.trace(
                     f.get("ats_url") or f["canonical_url"], "", exc.status, started
@@ -181,6 +206,20 @@ class JobFlow:
             ):
                 route = "WAIT_OWNER"
                 f["resume"] = "OPEN_APPLICATION"
+            if exc.status == "LOGIN_REQUIRED" and f.get("ats") == "workday":
+                from backend.workday import PROFILE_GATE, PROFILE_HINT
+                page = self.browser.pages.get(f["thread"])
+                try:
+                    if page and not page.is_closed() and await page.evaluate(PROFILE_GATE):
+                        f["handoff_hint"] = PROFILE_HINT
+                except Exception:
+                    pass  # Keep the login pause if the document changed.
+            if exc.status == "FORM_HELP":
+                from backend.workday import handoff_hint
+                try:
+                    f["handoff_hint"] = await handoff_hint(self.browser.pages.get(f["thread"]))
+                except Exception:
+                    pass
             if exc.status in HUMAN:
                 route = "WAIT_OWNER"
                 f["resume"] = step
@@ -190,6 +229,10 @@ class JobFlow:
             )
             self.trace(f.get("ats_url") or f["canonical_url"], "", f["status"], started)
         self.save()
+        if self.activity:
+            self.activity.record("agent", step, f.get("error") or ("paused" if route == "WAIT_OWNER" else "completed"),
+                                 f["thread"], started, "warning" if route == "WAIT_OWNER" else
+                                 "error" if f.get("error") else "info")
         return dict(
             thread=f["thread"], route=route, status=f["status"], resume=f.get("resume")
         )
@@ -315,10 +358,18 @@ class JobFlow:
                 version=self.event["version"],
                 resume_path="/api/apply/files/" + self.event["version"] + ".pdf",
             )
+            if f["ats"] == "workday":
+                from backend.workday import approved
+                from backend.workday_control import save_pdf
+                save_pdf(self.store.private_dir, f, approved(self.state, f)[0])
             self.save()
+            f.pop("application_binding", None)
+            expected = dict(f["identity"])
             job = await self.resolve()
             if (
-                job["url"] != f["posting"]["url"]
+                any(job.get(k) != f["posting"].get(k) for k in ("company", "title", "req"))
+                or f["identity"] != expected
+                or job["url"] != f["posting"]["url"]
                 or job.get("application_link", job["url"]) != f["ats_url"]
                 or db.digest(job["description"]) != f["description_hash"]
                 or job.get("pay") != f["posting"].get("pay")
@@ -342,6 +393,9 @@ class JobFlow:
                     await open_form(self)
                     break
                 except (BrowserTimeout, TimeoutError):
+                    if f["ats"] == "workday" and not f.get("transfer_started"):
+                        # A human may already be interacting with this page. Do not navigate away.
+                        raise Stop("FORM_HELP") from None
                     if attempt:
                         raise Stop("TIMEOUT") from None
                     # Recover only before file selection, from a fresh verified page.
@@ -364,9 +418,11 @@ class JobFlow:
             self.trace(f["ats_url"], "", "FIELDS_CHECKED", started)
         elif step == "REVIEW_READY":
             if f["ats"] == "workday":
-                from backend.workday import review_fields
+                from backend.workday_steps import advance
 
-                await review_fields(self)
+                await advance(self)
+                if f["review"]["remaining"] and not f["review"].get("question"):
+                    raise Stop("FIELD_HELP")
                 if f["review"].get("question"):
                     f.update(status="UNKNOWN_QUESTION", resume="REVIEW_READY")
                     self.trace(f["ats_url"], "", f["status"], time.monotonic())
@@ -379,13 +435,16 @@ class JobFlow:
         return STEPS[STEPS.index(step) + 1]
 
     async def invoke(self, f, *, new=False, event=None):
+        self.browser.resume_control(f["thread"])
         await self.build()
         self.current, self.event = f, event
         config = {"configurable": {"thread_id": f["thread"]}}
         try:
             with tracing_context(enabled=False):
                 await self.graph.ainvoke(
-                    {"thread": f["thread"]} if new else Command(resume=True), config
+                    {"thread": f["thread"], "retry_form": bool(event and event.get("retry_form")),
+                     "reconciled": bool(event and event.get("reconciled"))}
+                    if new else Command(resume=True), config
                 )
         finally:
             self.current = self.event = None
@@ -400,7 +459,7 @@ class JobFlow:
         )
         return self.output(f)
 
-    async def start(self, url):
+    async def start(self, url, interpret_session=None):
         canonical = normalize(url)
         async with self.lock:
             with self.store.engine.connect() as conn:
@@ -419,7 +478,14 @@ class JobFlow:
                 status="RESOLVING",
                 trace=[],
             )
-            return await self.invoke(f, new=True)
+            from backend.agent_browser import interpret_employer
+            if interpret_session:
+                self.browser.interpret = lambda data: interpret_employer(self.state, interpret_session, data)
+            try:
+                return await self.invoke(f, new=True)
+            finally:
+                if interpret_session:
+                    self.browser.interpret = None
 
     async def answer(self, thread, reply):
         from backend import workday
@@ -432,17 +498,22 @@ class JobFlow:
                     q["token"] != reply.token or not self.waiting_field or
                     self.waiting_field[0] != reply.token):
                 raise HTTPException(409, "This question expired. Review the employer tab manually.")
+            self.browser.resume_control(thread)
             label = q["label"]
             page = self.browser.pages.get(thread)
             try:
                 workday.approved(self.state, f)
                 await workday.confirm_identity(page, f)
-                if reply.action == "checked":
-                    handle = self.waiting_field[1]
-                    box = page.get_by_label(label, exact=True)
-                    if (await box.count() != 1 or not await box.is_visible() or
-                            not await box.evaluate("(e,h)=>e===h && !!e.value.trim() && e.validity.valid", handle)):
-                        raise HTTPException(409, "I couldn't verify that edit. Check the field or skip it.")
+                remembered = False
+                if q.get("items"):
+                    from backend.workday_questions import answer
+                    await answer(self, page, f, reply)
+                elif reply.action in {"checked", "remember_edit"}:
+                    value = await workday.manual_answer(page, f, label, *self.waiting_field[1:])
+                    if reply.action == "remember_edit" and value is not None:
+                        value = workday.checked_answer(label, value)
+                        workday.remember_answer(self.store, f["posting"], label, value)
+                        remembered = True
                     f["review"]["fields"].append(label)
                 elif reply.action != "skip":
                     value = workday.checked_answer(label, reply.answer)
@@ -453,16 +524,130 @@ class JobFlow:
                 raise
             except Exception:
                 raise HTTPException(409, "Check the field in the employer tab. I could not verify it.") from None
+            watch = self.waiting_field[2]
             self.waiting_field = None
+            try:
+                await watch.evaluate("watch=>watch.stop()")
+                await watch.dispose()
+            except Exception:
+                # Navigation already disposed the field's execution context.
+                pass
             f["review"].pop("question")
-            f.setdefault("handled", []).append(label)
-            return await self.invoke(f)
+            if not q.get("items"):
+                f.setdefault("handled", []).append(label)
+            result = await self.invoke(f)
+            if reply.action in {"checked", "remember_edit"}:
+                result["edit_remembered"] = remembered
+            return result
 
-    async def resume(self, thread):
+    async def check_saved(self, thread, *, upload_empty=False, open_login=False):
+        from backend import workday
+        from backend.workday_control import recover, saved_attachment
+        from backend.workday_tabs import select_application
+        from playwright.async_api import Error
+
         async with self.lock:
             f = self.read(thread)
-            if not f or f["status"] not in HUMAN:
-                raise HTTPException(409, "This step is no longer waiting for sign-in.")
+            if (not f or f.get("ats") != "workday" or f.get("status") != "CHECK_TRANSFER"
+                    or f.get("step") != "REVIEW_READY" or not f.get("transfer_started")
+                    or self.store.setting("resolution:pending") not in (None, "", thread)):
+                raise HTTPException(409, "Reopen the approved job before checking its attachment.")
+            try:
+                pdf, _ = workday.approved(self.state, f)
+                b = self.browser
+                b.resume_control(thread)
+                page = b.pages.get(thread)
+                if not page or page.is_closed():
+                    page = await b.acquire(thread, f["ats_url"])
+                    if page.url != f["ats_url"]:
+                        await page.goto(f["ats_url"], wait_until="domcontentloaded", timeout=b.timeout)
+                    await page.wait_for_function(workday.VISIBLE, timeout=b.timeout)
+                    if open_login:
+                        from backend.workday_control import open_sign_in
+                        state = await open_sign_in(b, page, f)
+                        b.give_control(thread, page, f["ats_url"])
+                        return {"check": state}
+                    state = await recover(b, page, f)
+                    page = b.pages[thread]
+                    if state not in {"FORM", "ATTACHED", "CHECK_FILE"}:
+                        if state not in {"CLOSED","PRIOR","ALREADY_APPLIED"}:
+                            if state in {"LOGIN_REQUIRED", "CHOICES", "HOME_LOGIN", "DRAFT_FOUND", "CAPTCHA_REQUIRED"}:
+                                b.give_control(thread, page, f["ats_url"])
+                            else:
+                                b.human.add(page)
+                        return {"check": state}
+                if open_login:
+                    from backend.workday_control import open_sign_in
+                    state = await open_sign_in(b, page, f)
+                    b.give_control(thread, page, f["ats_url"])
+                    return {"check": state}
+                await page.bring_to_front()
+                selection = await select_application(b, f)
+                if selection != "TAB_SAME":
+                    b.human.add(page)
+                    if selection == "TAB_RECHECK" and "/apply" in urlsplit(page.url).path:
+                        if await page.evaluate(workday.FORM) == "LOGIN_REQUIRED":
+                            return {"check": "LOGIN_REQUIRED"}
+                        try:
+                            await workday.confirm_identity(page, f)
+                        except workday.IdentityStop:
+                            return {"check": "JOB_UNVERIFIED"}
+                        return {"check": "STEP_UNCLEAR"}
+                    return {"check": selection}
+                await workday.confirm_identity(page, f)
+                before = page.url
+                from backend.workday_control import inspect_draft, upload_experience
+                state, area = await inspect_draft(page)
+                # A denied write cannot prevent read-only inspection or authorize replay.
+                if thread in b.write_blocks:
+                    if area is not None and await saved_attachment(page, pdf, area) == "MATCH":
+                        return {"check": "MATCH_PAUSED"}
+                    return {"check": "BLOCKED"}
+                if state == "EMPTY_EXPERIENCE":
+                    if f.get("experience_attempt"):
+                        return {"check": "UNCERTAIN"}
+                    if not upload_empty:
+                        return {"check": "EMPTY_EXPERIENCE"}
+                    result = await upload_experience(self, f, page, area, pdf)
+                elif state == "INSPECT":
+                    result = await saved_attachment(page, pdf, area)
+                    if area is not None and result == "UNSEEN":
+                        result = "OCCUPIED"
+                else:
+                    result = state
+                if result != "MATCH":
+                    b.human.add(page)
+                    return {"check": result}
+                await workday.confirm_identity(page, f)
+                if page.url != before or await select_application(b, f) != "TAB_SAME":
+                    return {"check": "CHECK"}
+                workday.approved(self.state, f)
+                f["review"].pop("retry_empty", None)
+                f["review"].pop("attachment_pending", None)
+                f["review"]["attachment_verified"] = True
+                return await self.invoke(f, new=True, event={"reconciled": True})
+            except (Error, Stop, ValueError):
+                raise HTTPException(409, "I couldn’t verify the saved attachment. No automatic retry.") from None
+
+    async def resume(self, thread, choice=None, *, retry_empty=False):
+        async with self.lock:
+            f = self.read(thread)
+            if not f or f["status"] not in HUMAN or self.store.setting("resolution:pending") != thread:
+                raise HTTPException(409, "This browser step is no longer active.")
+            self.browser.resume_control(thread)
+            if retry_empty and (choice or f.get("ats") != "workday" or f["status"] != "FIELD_HELP"
+                    or not f.get("transfer_started") or f.get("retry_used") or f.get("resume") != "REVIEW_READY"):
+                raise HTTPException(409, "This upload retry is unavailable.")
+            if self.activity:
+                self.activity.record("agent", "continue", "received", thread)
+            if f["status"] == "LOGIN_REQUIRED" and f.get("ats") == "workday" and f.get("version"):
+                self.browser.end_registration(self.browser.pages.get(thread))
+            if f.get("transfer_started") and f.get("resume") != "REVIEW_READY":
+                raise HTTPException(409, "Check the attachment manually. No repeat upload.")
+            if f["status"] == "FIELD_HELP":
+                page = self.browser.pages.get(thread)
+                if not page or page.is_closed():
+                    raise HTTPException(409, "The original tab is unavailable. Review the existing draft manually.")
             if f.get("version"):
                 # After an interruption, recheck the exact approved document and page.
                 from backend.workday import approved
@@ -473,12 +658,22 @@ class JobFlow:
                     raise HTTPException(
                         409, "Review the current posting and resume before continuing."
                     ) from None
+            if f.get("version") and f.get("ats") == "workday":
+                from backend.workday_tabs import select_application
+                code = await select_application(self.browser, f, choice)
+                if retry_empty and code != "TAB_SAME":
+                    raise HTTPException(409, "Open the single verified upload tab before retrying.")
+                if code in {"TAB_MULTIPLE", "TAB_PINNED"}:
+                    return dict(self.output(f), tab_help=code,
+                                tabs=[dict(id=token, number=self.browser.context.pages.index(page)+1)
+                                      for token,page in self.browser.tab_choices.get(thread, {}).items()
+                                      if page in self.browser.context.pages])
             return await self.invoke(
                 f,
                 event=dict(
                     version=f.get("version"),
                     visual=f.get("visual", False),
-                    authorized=bool(f.get("version")),
+                    authorized=bool(f.get("version")), retry_empty=retry_empty,
                 ),
             )
 
@@ -511,11 +706,13 @@ class JobFlow:
     async def prepare(self, job, version, visual=False):
         async with self.lock:
             f = self.read(job["thread"])
-            if f["status"] not in {
+            retry_form = (f.get("status") in {"TIMEOUT", "IDENTITY_MISMATCH"} and f.get("step") == "CLASSIFY_FORM"
+                          and f.get("ats") == "workday" and f.get("version") == version)
+            if (not retry_form and f["status"] not in {
                 "AWAITING_APPROVAL",
                 "HOST_UNAVAILABLE",
                 "ACCESS_BLOCKED",
-            } or f.get("transfer_started"):
+            }) or f.get("transfer_started"):
                 raise HTTPException(
                     409, "Check the current application before retrying."
                 )
@@ -528,5 +725,5 @@ class JobFlow:
                             409, "Check the existing attachment. No second upload."
                         )
             return await self.invoke(
-                f, event=dict(version=version, authorized=True, visual=visual)
+                f, new=retry_form, event=dict(version=version, authorized=True, visual=visual, retry_form=retry_form)
             )
