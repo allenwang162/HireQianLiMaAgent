@@ -813,6 +813,13 @@ class ApplyTests(TestCase):
 
 
 class FastDraftTests(TestCase):
+    def test_export_wording(self):
+        from backend.resume_pipeline import EXPORT_WORDING, ACCOMPLISHMENTS
+        self.assertIn("aggregate years", ACCOMPLISHMENTS)
+        for text in ["Applying for Engineer", "12+ years of software engineering experience"]:
+            self.assertTrue(EXPORT_WORDING.search(text))
+        self.assertFalse(EXPORT_WORDING.search("Built platforms for 12 teams since 2022."))
+
     def test_compact_astra_draft(self):
         import json
         from threading import Lock
